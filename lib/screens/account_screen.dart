@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/account_service.dart';
+import '../services/sync_service.dart';
 import '../widgets/journal_card.dart';
 
 enum _Step { signIn, create, confirm, forgot, reset }
@@ -10,10 +11,11 @@ enum _Step { signIn, create, confirm, forgot, reset }
 const _minPasswordLength = 8;
 
 class AccountScreen extends StatefulWidget {
-  // Tests pass their own; the app opens the shared one
+  // Tests pass their own; the app opens the shared ones
   final AccountService? service;
+  final SyncService? sync;
 
-  const AccountScreen({super.key, this.service});
+  const AccountScreen({super.key, this.service, this.sync});
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -25,6 +27,7 @@ class _AccountScreenState extends State<AccountScreen> {
   final _codeController = TextEditingController();
 
   AccountService? _service;
+  late SyncService _sync;
   StreamSubscription<void>? _changes;
   _Step _step = _Step.signIn;
   bool _busy = false;
@@ -54,7 +57,10 @@ class _AccountScreenState extends State<AccountScreen> {
       _changes = service.changes.listen((_) {
         if (mounted) setState(() {});
       }, onError: (_) {});
-      setState(() => _service = service);
+      setState(() {
+        _sync = widget.sync ?? SyncService.shared(service.client);
+        _service = service;
+      });
     } catch (e) {
       if (mounted) setState(() => _error = 'Accounts could not be opened.\n$e');
     }
@@ -133,6 +139,15 @@ class _AccountScreenState extends State<AccountScreen> {
     });
   }
 
+  void _syncNow() => _run((_) async {
+    final result = await _sync.sync();
+    if (!mounted) return;
+    setState(() {
+      _notice = result.problems.isEmpty ? 'Your library is up to date.' : null;
+      if (result.problems.isNotEmpty) _error = result.problems.join('\n');
+    });
+  });
+
   Future<void> _confirmDelete() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -158,6 +173,8 @@ class _AccountScreenState extends State<AccountScreen> {
     if (confirmed != true || !mounted) return;
     await _run((service) async {
       await service.deleteAccount();
+      // Lets this library be used with a new account later
+      await _sync.unlink();
       if (mounted) _goTo(_Step.signIn, notice: 'Your account was deleted.');
     });
   }
@@ -219,6 +236,11 @@ class _AccountScreenState extends State<AccountScreen> {
           ..._buildMessages(),
           const SizedBox(height: 14),
           ElevatedButton(
+            onPressed: _busy ? null : _syncNow,
+            child: Text(_busy ? 'Please wait...' : 'Sync now'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
             onPressed: _busy ? null : () => _run((service) => service.signOut()),
             child: const Text('Sign out'),
           ),

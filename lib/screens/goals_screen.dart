@@ -18,7 +18,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
   @override
   void initState() {
     super.initState();
+    DatabaseHelper.instance.revision.addListener(_loadData);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    DatabaseHelper.instance.revision.removeListener(_loadData);
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -26,6 +33,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     final readCount =
         allBooks.where((b) => b.status == ReadingStatus.read).length;
 
+    if (!mounted) return;
     setState(() {
       _totalBooks = allBooks.length;
       _booksRead = readCount;

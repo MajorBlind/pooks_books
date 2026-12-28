@@ -6,46 +6,21 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pooks_rev/screens/account_screen.dart';
 import 'package:pooks_rev/services/account_service.dart';
+import 'package:pooks_rev/services/sync_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const _email = 'reader@example.com';
+import 'support/fake_auth.dart';
 
-String _part(Object value) =>
-    base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+// Replaces syncing, which has its own tests
+class _FakeSync implements SyncService {
+  SyncResult result = const SyncResult();
+  bool unlinked = false;
 
-Map<String, Object?> _user({bool existing = false}) => {
-  'id': 'aaaaaaaa-0000-4000-8000-000000000001',
-  'aud': 'authenticated',
-  'email': _email,
-  'created_at': '2026-12-28T00:00:00Z',
-  'app_metadata': <String, Object?>{},
-  'user_metadata': <String, Object?>{},
-  'identities': existing
-      ? <Object>[]
-      : [
-          {
-            'id': '1',
-            'identity_id': '1',
-            'user_id': 'aaaaaaaa-0000-4000-8000-000000000001',
-            'provider': 'email',
-            'identity_data': <String, Object?>{},
-            'created_at': '2026-12-28T00:00:00Z',
-            'last_sign_in_at': '2026-12-28T00:00:00Z',
-          },
-        ],
-};
+  @override
+  Future<SyncResult> sync() async => result;
 
-Map<String, Object?> get _session {
-  final expires = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
-  return {
-    'access_token':
-        '${_part({'alg': 'HS256', 'typ': 'JWT'})}.${_part({'exp': expires, 'sub': 'a'})}.c2ln',
-    'token_type': 'bearer',
-    'expires_in': 3600,
-    'expires_at': expires,
-    'refresh_token': 'refresh',
-    'user': _user(),
-  };
+  @override
+  Future<void> unlink() async => unlinked = true;
 }
 
 // Stands in for Supabase, so tests never touch real accounts or send email
@@ -101,11 +76,16 @@ const _delete = '/rest/v1/rpc/delete_my_account';
 void main() {
   late _FakeServer server;
 
-  setUp(() => server = _FakeServer());
+  late _FakeSync sync;
+
+  setUp(() {
+    server = _FakeServer();
+    sync = _FakeSync();
+  });
 
   Future<void> show(WidgetTester tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: AccountScreen(service: server.service)),
+      MaterialApp(home: AccountScreen(service: server.service, sync: sync)),
     );
     await tester.pumpAndSettle();
   }
@@ -119,17 +99,17 @@ void main() {
   }
 
   Future<void> signIn(WidgetTester tester) async {
-    server.on(_token, [(200, _session)]);
+    server.on(_token, [(200, fakeSession)]);
     await show(tester);
-    await enter(tester, 'Email', ' $_email ');
+    await enter(tester, 'Email', ' $fakeEmail ');
     await enter(tester, 'Password', 'correct horse');
     await tap(tester, 'Sign in');
   }
 
   testWidgets('signs in, then signs out even when offline', (tester) async {
     await signIn(tester);
-    expect(find.text(_email), findsOneWidget);
-    expect(server.bodies.first['email'], _email);
+    expect(find.text(fakeEmail), findsOneWidget);
+    expect(server.bodies.first['email'], fakeEmail);
     expect(server.bodies.first['password'], 'correct horse');
 
     // No reply is set for signing out, so the server can't be reached
@@ -142,7 +122,7 @@ void main() {
   testWidgets('explains a wrong password and lost connection', (tester) async {
     server.on(_token, [_problem(400, 'invalid_credentials')]);
     await show(tester);
-    await enter(tester, 'Email', _email);
+    await enter(tester, 'Email', fakeEmail);
     await enter(tester, 'Password', 'wrong');
     await tap(tester, 'Sign in');
     expect(find.textContaining("don't match an account"), findsOneWidget);
@@ -154,11 +134,11 @@ void main() {
   });
 
   testWidgets('creates an account after confirming the code', (tester) async {
-    server.on(_signUp, [(200, _user())]);
-    server.on(_verify, [_problem(403, 'otp_expired'), (200, _session)]);
+    server.on(_signUp, [(200, fakeUser())]);
+    server.on(_verify, [_problem(403, 'otp_expired'), (200, fakeSession)]);
     await show(tester);
     await tap(tester, 'Create an account');
-    await enter(tester, 'Email', _email);
+    await enter(tester, 'Email', fakeEmail);
     await enter(tester, 'New password', 'short');
     await tap(tester, 'Create account');
     expect(find.textContaining('at least 8 characters'), findsOneWidget);
@@ -180,10 +160,10 @@ void main() {
   });
 
   testWidgets('says when an email already has an account', (tester) async {
-    server.on(_signUp, [(200, _user(existing: true))]);
+    server.on(_signUp, [(200, fakeUser(existing: true))]);
     await show(tester);
     await tap(tester, 'Create an account');
-    await enter(tester, 'Email', _email);
+    await enter(tester, 'Email', fakeEmail);
     await enter(tester, 'New password', 'long enough');
     await tap(tester, 'Create account');
     expect(find.textContaining('already has an account'), findsOneWidget);
@@ -192,7 +172,7 @@ void main() {
   testWidgets('an unconfirmed account is asked for its code', (tester) async {
     server.on(_token, [_problem(400, 'email_not_confirmed')]);
     await show(tester);
-    await enter(tester, 'Email', _email);
+    await enter(tester, 'Email', fakeEmail);
     await enter(tester, 'Password', 'correct horse');
     await tap(tester, 'Sign in');
     expect(find.text('Confirm Your Email'), findsOneWidget);
@@ -201,11 +181,11 @@ void main() {
 
   testWidgets('a rejected new password does not waste the code', (tester) async {
     server.on(_recover, [(200, {})]);
-    server.on(_verify, [(200, _session), _problem(403, 'otp_expired')]);
-    server.on(_userPath, [_problem(422, 'same_password'), (200, _user())]);
+    server.on(_verify, [(200, fakeSession), _problem(403, 'otp_expired')]);
+    server.on(_userPath, [_problem(422, 'same_password'), (200, fakeUser())]);
     await show(tester);
     await tap(tester, 'Forgot your password?');
-    await enter(tester, 'Email', _email);
+    await enter(tester, 'Email', fakeEmail);
     await tap(tester, 'Send code');
     await enter(tester, 'Code', '123456');
     await enter(tester, 'New password', 'old password');
@@ -232,12 +212,25 @@ void main() {
     await tap(tester, 'Delete account');
     await tap(tester, 'Delete account');
     expect(find.textContaining("Couldn't reach the server"), findsOneWidget);
-    expect(server.service.email, _email);
+    expect(server.service.email, fakeEmail);
+    expect(sync.unlinked, isFalse);
 
     server.on(_delete, [(204, null)]);
     await tap(tester, 'Delete account');
     await tap(tester, 'Delete account');
     expect(find.text('Your account was deleted.'), findsOneWidget);
+    expect(sync.unlinked, isTrue);
     expect(server.service.email, isNull);
+  });
+
+  testWidgets('Sync now reports success and problems', (tester) async {
+    await signIn(tester);
+    await tap(tester, 'Sync now');
+    expect(find.text('Your library is up to date.'), findsOneWidget);
+
+    sync.result = const SyncResult(problems: ['"Dune" could not be synced.']);
+    await tap(tester, 'Sync now');
+    expect(find.text('"Dune" could not be synced.'), findsOneWidget);
+    expect(find.text('Your library is up to date.'), findsNothing);
   });
 }

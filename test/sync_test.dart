@@ -1,0 +1,376 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:pooks_rev/database/database_helper.dart';
+import 'package:pooks_rev/models/book.dart';
+import 'package:pooks_rev/services/account_service.dart';
+import 'package:pooks_rev/services/sync_service.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support/fake_auth.dart';
+
+const _otherUserId = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+// Follows the same rules as supabase/migrations/20261228000000_create_books.sql
+class _FakeServer {
+  final books = <String, Map<String, dynamic>>{};
+  int time = 1000000;
+  int _changes = 0;
+  bool online = true;
+  bool loseNextReply = false;
+  int requests = 0;
+
+  String _nextChange() => DateTime.utc(2026, 12, 28)
+      .add(Duration(microseconds: ++_changes))
+      .toIso8601String()
+      .replaceFirst('Z', '+00:00');
+
+  http.Response _json(int status, Object body, http.BaseRequest request) =>
+      http.Response.bytes(
+        utf8.encode(jsonEncode(body)),
+        status,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+        request: request,
+      );
+
+  Future<http.Response> handle(http.Request request, String userId) async {
+    if (request.url.path == '/auth/v1/token') {
+      final user = {...fakeUser(), 'id': userId};
+      return _json(200, {...fakeSession, 'user': user}, request);
+    }
+    requests++;
+    if (!online) throw http.ClientException('offline');
+    final query = request.url.queryParameters;
+    if (request.method == 'GET') {
+      return _json(200, _read(query, userId), request);
+    }
+
+    expect(query['on_conflict'], 'user_id,uuid');
+    final incoming = (jsonDecode(request.body) as List)
+        .cast<Map<String, dynamic>>();
+    if (incoming.any((b) => (b['title'] as String).length > 2000)) {
+      return _json(400, {'code': '23514', 'message': 'check'}, request);
+    }
+    if (incoming.any((b) => b['updated_at'] > time + 86400000)) {
+      return _json(400, {
+        'code': 'P0001',
+        'message': 'device_clock_ahead',
+      }, request);
+    }
+    final stored = <Map<String, dynamic>>[];
+    for (final book in incoming) {
+      expect(book['user_id'], userId);
+      final key = '$userId ${book['uuid']}';
+      final current = books[key];
+      if (current != null && book['updated_at'] <= current['updated_at']) {
+        continue;
+      }
+      books[key] = {...book, 'changed_at': _nextChange()};
+      stored.add({'uuid': book['uuid'], 'updated_at': book['updated_at']});
+    }
+    if (loseNextReply) {
+      loseNextReply = false;
+      throw http.ClientException('connection lost');
+    }
+    return _json(201, stored, request);
+  }
+
+  List<Map<String, dynamic>> _read(Map<String, String> query, String userId) {
+    expect(query['user_id'], 'eq.$userId');
+    expect(query['order'], startsWith('changed_at.asc'));
+    final rows = books.values.where((b) => b['user_id'] == userId).toList()
+      ..sort(
+        (a, b) =>
+            (a['changed_at'] as String).compareTo(b['changed_at'] as String),
+      );
+    if (query['changed_at'] case final from?) {
+      final time = DateTime.parse(from.replaceFirst('gte.', ''));
+      rows.removeWhere((b) => DateTime.parse(b['changed_at']).isBefore(time));
+    }
+    if (query['or'] case final after?) {
+      final time = RegExp(r'gt\."([^"]+)"').firstMatch(after)!.group(1)!;
+      rows.removeWhere(
+        (b) => (b['changed_at'] as String).compareTo(time) <= 0,
+      );
+    }
+    return rows.take(int.parse(query['limit']!)).toList();
+  }
+}
+
+class _Device {
+  final DatabaseHelper library;
+  final SyncService sync;
+  final SupabaseClient client;
+
+  _Device(this.library, this.client) : sync = SyncService(library, client);
+
+  Future<List<String>> titles() async =>
+      (await library.getAllBooks()).map((b) => b.title).toList()..sort();
+
+  Future<Book> book(String title) async =>
+      (await library.getAllBooks()).singleWhere((b) => b.title == title);
+
+  Future<void> retitle(String from, String to) async {
+    final id = (await book(from)).id;
+    await library.updateBook(Book(id: id, title: to, author: 'x'));
+  }
+}
+
+void main() {
+  late _FakeServer server;
+  late List<Directory> folders;
+  late List<_Device> devices;
+
+  setUpAll(sqfliteFfiInit);
+
+  setUp(() {
+    server = _FakeServer();
+    folders = [];
+    devices = [];
+  });
+
+  tearDown(() async {
+    for (final device in devices) {
+      await (await device.library.database).close();
+      await device.client.dispose();
+    }
+    for (final folder in folders) {
+      await folder.delete(recursive: true);
+    }
+  });
+
+  Future<_Device> device({
+    String userId = fakeUserId,
+    int Function()? now,
+    DatabaseHelper? library,
+  }) async {
+    if (library == null) {
+      final folder = await Directory.systemTemp.createTemp('pooks_books_sync');
+      folders.add(folder);
+      library = DatabaseHelper.inFolder(
+        folder.path,
+        now: now ?? () => server.time,
+      );
+    }
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'sb_publishable_test',
+      postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
+      authOptions: const AuthClientOptions(
+        autoRefreshToken: false,
+        authFlowType: AuthFlowType.implicit,
+      ),
+      httpClient: MockClient((request) => server.handle(request, userId)),
+    );
+    await client.auth.signInWithPassword(email: fakeEmail, password: 'x');
+    final result = _Device(library, client);
+    devices.add(result);
+    return result;
+  }
+
+  Future<void> add(_Device device, String title) =>
+      device.library.insertBook(Book(title: title, author: 'x'));
+
+  Matcher failsWith(String text) => throwsA(
+    isA<AccountError>().having((e) => e.message, 'message', contains(text)),
+  );
+
+  final fullBook = Book(
+    title: "Howl's Moving Castle",
+    author: 'Diana Wynne Jones',
+    series: 'Howl',
+    status: ReadingStatus.read,
+    startDate: DateTime(2026, 8, 1),
+    finishDate: DateTime(2026, 8, 9),
+    rating: 5,
+    spiceRating: 1,
+    notes: 'Loved it 💕',
+    summary: 'A hatter is cursed.',
+    coverPath: 'https://example.com/cover.jpg',
+    characters: ['Sophie', 'Calcifer'],
+    feelings: ['Hopeful', 'cozy'],
+    wouldRecommend: false,
+    quote: '"I feel ill," he announced.',
+  );
+
+  test('a book arrives on another device with every field intact', () async {
+    final a = await device(), b = await device();
+    await a.library.insertBook(fullBook);
+    await add(a, 'Dune');
+    expect((await a.sync.sync()).sent, 2);
+    expect((await b.sync.sync()).received, 2);
+
+    final original = (await a.book(fullBook.title)).toMap()..remove('id');
+    final copy = (await b.book(fullBook.title)).toMap()..remove('id');
+    expect(copy, original);
+    expect((await b.book('Dune')).wouldRecommend, isNull);
+    expect(b.library.revision.value, 1);
+  });
+
+  test('edits and deletions travel both ways, then sync goes quiet', () async {
+    final a = await device(), b = await device();
+    await add(a, 'One');
+    await add(a, 'Two');
+    await a.sync.sync();
+    await b.sync.sync();
+
+    server.time += 1000;
+    await b.retitle('One', 'One edited');
+    await b.library.deleteBook((await b.book('Two')).id!);
+    await b.sync.sync();
+    await a.sync.sync();
+    expect(await a.titles(), ['One edited']);
+
+    for (final d in [a, b, a]) {
+      final result = await d.sync.sync();
+      expect((result.sent, result.received), (0, 0));
+    }
+  });
+
+  test('the newest offline edit wins on every device', () async {
+    final a = await device(), b = await device();
+    await add(a, 'Book');
+    await a.sync.sync();
+    await b.sync.sync();
+
+    server.time += 1000;
+    await a.retitle('Book', 'older');
+    server.time += 1000;
+    await b.retitle('Book', 'newer');
+
+    // The older edit reaches the server last
+    await b.sync.sync();
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(await a.titles(), ['newer']);
+    expect(await b.titles(), ['newer']);
+  });
+
+  test('a deletion beats an older edit, and a newer edit beats it', () async {
+    final a = await device(), b = await device();
+    await add(a, 'Gone');
+    await add(a, 'Kept');
+    await a.sync.sync();
+    await b.sync.sync();
+
+    server.time += 1000;
+    await a.retitle('Gone', 'Gone edited');
+    final kept = await a.book('Kept');
+    server.time += 1000;
+    await b.library.deleteBook((await b.book('Gone')).id!);
+    await b.library.deleteBook((await b.book('Kept')).id!);
+    await b.sync.sync();
+    await a.sync.sync();
+    expect(await a.titles(), isEmpty);
+
+    // "Kept" was still open for editing on A when the deletion arrived
+    server.time += 1000;
+    await a.library.updateBook(Book(id: kept.id, title: 'Kept', author: 'x'));
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(await a.titles(), ['Kept']);
+    expect(await b.titles(), ['Kept']);
+  });
+
+  test('an edit counts as newer even if the other clock is ahead', () async {
+    final a = await device(now: () => server.time + 600000);
+    final b = await device();
+    await add(a, 'Book');
+    await a.sync.sync();
+    await b.sync.sync();
+    await b.retitle('Book', 'edited after seeing it');
+    await b.sync.sync();
+    await a.sync.sync();
+    expect(await a.titles(), ['edited after seeing it']);
+  });
+
+  test('an empty server never removes books', () async {
+    final a = await device();
+    await add(a, 'Book');
+    await a.sync.sync();
+    server.books.clear();
+    await a.sync.sync();
+    expect(await a.titles(), ['Book']);
+  });
+
+  test('offline sync fails clearly, and works later', () async {
+    final a = await device();
+    await add(a, 'Book');
+    server.online = false;
+    await expectLater(a.sync.sync(), failsWith('reach'));
+    expect(await a.titles(), ['Book']);
+    server.online = true;
+    expect((await a.sync.sync()).sent, 1);
+  });
+
+  test('a lost reply causes no duplicate or lost book', () async {
+    final a = await device(), b = await device();
+    await add(a, 'Book');
+    server.loseNextReply = true;
+    await expectLater(a.sync.sync(), failsWith('reach'));
+
+    await a.sync.sync();
+    expect(await a.library.unsentBooks(), isEmpty);
+    await b.sync.sync();
+    expect(await a.titles(), ['Book']);
+    expect(await b.titles(), ['Book']);
+  });
+
+  test('a large library syncs across several pages', () async {
+    final a = await device(), b = await device();
+    for (var i = 0; i < 450; i++) {
+      await add(a, 'Book $i');
+    }
+    expect((await a.sync.sync()).sent, 450);
+    expect((await b.sync.sync()).received, 450);
+    expect(await b.titles(), await a.titles());
+  });
+
+  test('one refused book does not hold back the others', () async {
+    final a = await device();
+    await add(a, 'Good');
+    await add(a, 'x' * 2001);
+    await add(a, 'Also good');
+    final result = await a.sync.sync();
+    expect(result.sent, 2);
+    expect(result.problems, hasLength(1));
+    expect(server.books, hasLength(2));
+  });
+
+  test('a wrong clock is explained, and recovers once fixed', () async {
+    var ahead = 400 * 86400000;
+    final a = await device(now: () => server.time + ahead);
+    await add(a, 'Book');
+    await expectLater(a.sync.sync(), failsWith('date'));
+    ahead = 0;
+    expect((await a.sync.sync()).sent, 1);
+  });
+
+  test('another account cannot receive this library', () async {
+    final a = await device();
+    await add(a, 'Private');
+    await a.sync.sync();
+
+    final other = await device(userId: _otherUserId, library: a.library);
+    await expectLater(other.sync.sync(), failsWith('different account'));
+    expect(server.books.values.map((b) => b['user_id']).toSet(), {fakeUserId});
+
+    // After its account is deleted, the library can join a new one
+    server.books.clear();
+    await a.sync.unlink();
+    expect((await other.sync.sync()).sent, 1);
+    expect(await a.titles(), ['Private']);
+  });
+
+  test('syncing twice at once runs only once', () async {
+    final a = await device();
+    await add(a, 'Book');
+    final results = await Future.wait([a.sync.sync(), a.sync.sync()]);
+    expect(identical(results[0], results[1]), isTrue);
+    expect(server.requests, 2);
+  });
+}

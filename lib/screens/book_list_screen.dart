@@ -21,7 +21,14 @@ class _BookListScreenState extends State<BookListScreen> {
   @override
   void initState(){
     super.initState();
+    DatabaseHelper.instance.revision.addListener(_loadBooks);
     _loadBooks();
+  }
+
+  @override
+  void dispose(){
+    DatabaseHelper.instance.revision.removeListener(_loadBooks);
+    super.dispose();
   }
 
   Future<void> _loadBooks() async{
