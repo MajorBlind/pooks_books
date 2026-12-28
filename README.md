@@ -17,16 +17,24 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 - **Automatic cover art** — Book covers are fetched automatically via the Open Library API
 - **Reading goals dashboard** — See how much of your library you've read with a donut chart
 - **Auto-updates** — The app checks for and installs new versions on its own, so you're always on the latest release
-- **Local & private** — Your library is stored locally in a SQLite database — no account, no cloud sync required
+- **Works offline** — Your library is stored on your own computer, and no account is needed
+- **Optional sync** — Create a free account to keep the same library on all your computers. Changes sync automatically, and the newest edit of a book wins
 
 ## Built With
 
 - **[Flutter](https://flutter.dev) / Dart** — cross-platform desktop UI framework
 - **sqflite_common_ffi** — local SQLite database
+- **[Supabase](https://supabase.com)** — optional accounts and sync
 - **fl_chart** — reading progress donut chart
 - **http** — networking for cover art lookups
 - **[Open Library API](https://openlibrary.org/developers/api)** — book cover art
 - **auto_updater** — in-app update checking and installation
+
+## Privacy
+
+- **Without an account**, your library stays on your computer. The only book details sent anywhere are the title and author when you use *Find Cover*, which searches Open Library.
+- **With an account**, your email address and a copy of your library are stored online with Supabase. Other users can't see your books, but the person who runs Pooks' Books technically could.
+- You can sign out or delete your account at any time from the **Account** screen. Deleting it removes your online copy and keeps the books on your computer.
 
 ## Compatibility
 
