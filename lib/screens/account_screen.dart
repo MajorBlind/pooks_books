@@ -254,9 +254,7 @@ class _AccountScreenState extends State<AccountScreen> {
     final signedIn = email != null && _step != _Step.reset;
 
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 247, 195, 212),
       appBar: AppBar(
-        backgroundColor: Colors.pink.shade200,
         title: const Text('Account'),
       ),
       body: Center(

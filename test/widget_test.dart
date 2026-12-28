@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pooks_rev/models/book.dart';
 import 'package:pooks_rev/screens/add_book_screen.dart';
+import 'package:pooks_rev/theme.dart';
 
 final _book = Book(
   id: 1,
@@ -24,7 +25,7 @@ Finder get _cover => find.byWidgetPredicate(
 
 int _filledHearts(WidgetTester tester) => tester
     .widgetList<Icon>(find.byIcon(Icons.favorite))
-    .where((icon) => icon.color == Colors.pink)
+    .where((icon) => icon.color == AppColors.rose)
     .length;
 
 // Tall window so the whole form is visible without scrolling

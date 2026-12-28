@@ -1,42 +1,60 @@
-import 'package:flutter/material.dart';
+import 'dart:math';
+
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+
 import '../database/database_helper.dart';
+import '../dates.dart';
 import '../models/book.dart';
+import '../theme.dart';
+import '../widgets/book_cover.dart';
+import '../widgets/book_shelf.dart';
+import '../widgets/meter.dart';
+import 'book_screen.dart';
 
 class GoalsScreen extends StatefulWidget {
-  const GoalsScreen({super.key});
+  // Tests pass their own; the app uses the shared one
+  final DatabaseHelper? library;
+
+  const GoalsScreen({super.key, this.library});
 
   @override
   State<GoalsScreen> createState() => _GoalsScreenState();
 }
 
 class _GoalsScreenState extends State<GoalsScreen> {
-  int _totalBooks = 0;
-  int _booksRead = 0;
+  late final DatabaseHelper _library = widget.library ?? DatabaseHelper.instance;
+  List<Book> _books = [];
   bool _isLoading = true;
+  Object? _loadError;
 
   @override
   void initState() {
     super.initState();
-    DatabaseHelper.instance.revision.addListener(_loadData);
+    _library.revision.addListener(_loadData);
+    _library.localEdits.addListener(_loadData);
     _loadData();
   }
 
   @override
   void dispose() {
-    DatabaseHelper.instance.revision.removeListener(_loadData);
+    _library.revision.removeListener(_loadData);
+    _library.localEdits.removeListener(_loadData);
     super.dispose();
   }
 
   Future<void> _loadData() async {
-    final allBooks = await DatabaseHelper.instance.getAllBooks();
-    final readCount =
-        allBooks.where((b) => b.status == ReadingStatus.read).length;
-
+    List<Book>? books;
+    Object? error;
+    try {
+      books = await _library.getAllBooks();
+    } catch (e) {
+      error = e;
+    }
     if (!mounted) return;
     setState(() {
-      _totalBooks = allBooks.length;
-      _booksRead = readCount;
+      _books = books ?? _books;
+      _loadError = error;
       _isLoading = false;
     });
   }
@@ -44,72 +62,291 @@ class _GoalsScreenState extends State<GoalsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-
-    if (_totalBooks == 0) {
+    if (_loadError != null || _books.isEmpty) {
       return Scaffold(
-        backgroundColor: const Color.fromARGB(255, 247, 195, 212),
-        body: const Center(
-          child: Text('Add some books to see your progress!'),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _loadError == null
+                    ? 'Add some books to see your progress!'
+                    : 'Your library could not be opened.\n$_loadError',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 18),
+              ),
+              if (_loadError != null)
+                TextButton(onPressed: _loadData, child: const Text('Try again')),
+            ],
+          ),
         ),
       );
     }
 
-    final progress = (_booksRead / _totalBooks).clamp(0.0, 1.0);
-    final filled = _booksRead.toDouble();
-    final remaining = (_totalBooks - _booksRead).toDouble();
-
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 247, 195, 212),
-      body: Center(
-        child: SizedBox(
-          width: 220,
-          height: 220,
-          child: Stack(
-            alignment: Alignment.center,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final favorites = _buildFavorites();
+          final feelings = _buildFeelings();
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(40, 32, 40, 40),
             children: [
-              PieChart(
-                PieChartData(
-                  sectionsSpace: 0,
-                  centerSpaceRadius: 70,
-                  startDegreeOffset: -90,
-                  sections: [
-                    PieChartSectionData(
-                      value: filled,
-                      color: const Color.fromARGB(255, 201, 108, 130),
-                      radius: 30,
-                      showTitle: false,
-                    ),
-                    PieChartSectionData(
-                      value: remaining,
-                      color: const Color.fromARGB(228, 255, 255, 255),
-                      radius: 30,
-                      showTitle: false,
-                    ),
+              Text('My progress', style: heading(38)),
+              const SizedBox(height: 28),
+              _buildSummary(),
+              const SizedBox(height: 24),
+              _buildMonths(),
+              const SizedBox(height: 24),
+              if (constraints.maxWidth < 800) ...[
+                favorites,
+                const SizedBox(height: 24),
+                feelings,
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: favorites),
+                    const SizedBox(width: 24),
+                    Expanded(child: feelings),
                   ],
                 ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSummary() {
+    int count(ReadingStatus status) =>
+        _books.where((b) => b.status == status).length;
+    final total = _books.length;
+    final read = count(ReadingStatus.read);
+
+    return Container(
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: AppColors.pink,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 190,
+            height: 190,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    sectionsSpace: 0,
+                    centerSpaceRadius: 64,
+                    startDegreeOffset: -90,
+                    sections: [
+                      _slice(read, AppColors.rose),
+                      _slice(total - read, AppColors.blush),
+                    ],
+                  ),
+                ),
+                Text('${(read / total * 100).round()}%', style: heading(36)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 32),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  total == 1
+                      ? "You've read $read of the 1 book in your library"
+                      : "You've read $read of the $total books in your library",
+                  style: heading(30),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${count(ReadingStatus.reading)} on the go, '
+                  '${count(ReadingStatus.wantToRead)} still waiting on the shelf.',
+                  style: const TextStyle(fontSize: 18),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  PieChartSectionData _slice(int value, Color color) => PieChartSectionData(
+    value: value.toDouble(),
+    color: color,
+    radius: 28,
+    showTitle: false,
+  );
+
+  Widget _buildCard(String title, Widget child) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(28),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(28),
+      border: Border.all(color: AppColors.line, width: 2),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: heading(24)),
+        const SizedBox(height: 18),
+        child,
+      ],
+    ),
+  );
+
+  Widget _buildMonths() {
+    const mostShown = 3;
+    final now = DateTime.now();
+    final months = [for (var i = 5; i >= 0; i--) DateTime(now.year, now.month - i)];
+    List<Book> finishedIn(DateTime month) => _books.where((b) {
+      final date = b.finishDate;
+      return b.status == ReadingStatus.read &&
+          date?.year == month.year &&
+          date?.month == month.month;
+    }).toList();
+
+    return _buildCard(
+      'Finished in the last six months',
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final month in months)
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final books = finishedIn(month);
+                  final shown = min(books.length, mostShown);
+                  return Column(
+                    children: [
+                      if (books.length > shown)
+                        Text(
+                          '+${books.length - shown} more',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      for (final book in books.take(shown))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: _buildCoverButton(book, 60),
+                        ),
+                      Container(height: 10, color: AppColors.pink),
+                      const SizedBox(height: 6),
+                      Text(
+                        shortMonth(month.month),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${(progress * 100).round()}%',
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCoverButton(Book book, double width, {bool flies = false}) {
+    final cover = BookCover(book, width: width);
+    return Tooltip(
+      message: book.title,
+      child: InkWell(
+        onTap: () => openBook(context, book, _library),
+        child: flies ? Hero(tag: coverHeroTag(book), child: cover) : cover,
+      ),
+    );
+  }
+
+  Widget _buildFavorites() {
+    final favorites = _books.where((b) => (b.rating ?? 0) >= 5).toList();
+    return _buildCard(
+      'Your favorites',
+      favorites.isEmpty
+          ? const Text('Books you give five hearts will show up here.')
+          : Wrap(
+              spacing: 22,
+              runSpacing: 20,
+              children: [
+                for (final book in favorites)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildCoverButton(book, 104, flies: true),
+                      const SizedBox(height: 10),
+                      const Meter.rating(5),
+                    ],
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildFeelings() {
+    final counts = <String, int>{};
+    for (final feeling in _books.expand((b) => b.feelings.toSet())) {
+      // "sad" and "Sad" are the same feeling
+      final name = feeling.isEmpty
+          ? feeling
+          : feeling[0].toUpperCase() + feeling.substring(1);
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    final top = counts.entries.toList()..sort((a, b) => b.value - a.value);
+
+    return _buildCard(
+      'How your books made you feel',
+      top.isEmpty
+          ? const Text('Add feelings to your books to see them here.')
+          : Column(
+              children: [
+                for (final entry in top.take(6))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 96,
+                          child: Text(
+                            entry.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: entry.value / top.first.value,
+                            child: Container(
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: AppColors.pink,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          '${entry.value}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    '$_booksRead / $_totalBooks books',
-                    style: const TextStyle(fontSize: 14, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+              ],
+            ),
     );
   }
 }

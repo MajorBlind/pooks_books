@@ -3,17 +3,21 @@ import '../models/book.dart';
 import '../database/database_helper.dart';
 import '../widgets/journal_card.dart';
 import '../services/book_cover_service.dart';
+import '../theme.dart';
 
 class AddBookScreen extends StatefulWidget{
   final Book? bookToEdit;
+  // Tests pass their own; the app uses the shared one
+  final DatabaseHelper? library;
 
-  const AddBookScreen({super.key, this.bookToEdit});
+  const AddBookScreen({super.key, this.bookToEdit, this.library});
 
   @override
   State<AddBookScreen> createState() => _AddBookScreenState();
 }
 
 class _AddBookScreenState extends State<AddBookScreen>{
+  late final _library = widget.library ?? DatabaseHelper.instance;
   // Instance vars for Title & Author JournalCard
   final _titleController = TextEditingController();
   final _authorController = TextEditingController();
@@ -83,14 +87,15 @@ class _AddBookScreenState extends State<AddBookScreen>{
   Widget build(BuildContext context){
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.pink.shade200,
         title: Text(widget.bookToEdit != null ? 'Edit Book' : 'Add a book'),
       ),
       
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
-        child: SingleChildScrollView(
-          child: Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
             children: [
               JournalCard(
                 title: 'Title & Author',
@@ -186,7 +191,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                           const Text ('Rating'),
                           _buildIconRow(
                             icon: Icons.favorite,
-                            color: Colors.pink,
+                            color: AppColors.rose,
                             value: _rating,
                             onChanged: (v) => setState(() => _rating = v),
                           ),
@@ -227,15 +232,10 @@ class _AddBookScreenState extends State<AddBookScreen>{
                         ..._presetFeelings.map((feeling) {
                           final selected = _selectedFeelings.contains(feeling);
                           return FilterChip(
-                            label: Text(
-                              feeling,
-                              style: TextStyle(
-                                color: selected ? Colors.white : null,
-                              ),
-                            ),
+                            label: Text(feeling),
                             selected: selected,
                             selectedColor: const Color(0xFFE3A9A9),
-                            checkmarkColor: Colors.white,
+                            checkmarkColor: AppColors.ink,
                             onSelected: (isSelected) {
                               setState(() {
                                 if(isSelected) {
@@ -251,12 +251,9 @@ class _AddBookScreenState extends State<AddBookScreen>{
                           .where((f) => !_presetFeelings.contains(f))
                           .map((feeling) {
                           return InputChip(
-                            label: Text(
-                              feeling,
-                              style: const TextStyle(color: Colors.white),
-                            ),
+                            label: Text(feeling),
                             backgroundColor: const Color(0xFFE3A9A9),
-                            deleteIconColor: Colors.white,
+                            deleteIconColor: AppColors.ink,
                             onDeleted: () {
                               setState(() {
                                 _selectedFeelings.remove(feeling);
@@ -450,6 +447,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                 ],
               ),
             ],
+            ),
           ),
         ),
       ),
@@ -577,9 +575,9 @@ class _AddBookScreenState extends State<AddBookScreen>{
     );
 
     if(widget.bookToEdit != null){
-      await DatabaseHelper.instance.updateBook(book);
+      await _library.updateBook(book);
     }else {
-      await DatabaseHelper.instance.insertBook(book);
+      await _library.insertBook(book);
     }
 
     if(mounted){
@@ -607,7 +605,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
     );
 
     if(confirmed == true){
-      await DatabaseHelper.instance.deleteBook(widget.bookToEdit!.id!);
+      await _library.deleteBook(widget.bookToEdit!.id!);
       if(mounted){
         Navigator.pop(context);
       }

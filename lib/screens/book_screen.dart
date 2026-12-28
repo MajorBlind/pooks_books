@@ -1,0 +1,295 @@
+import 'package:flutter/material.dart';
+
+import '../database/database_helper.dart';
+import '../dates.dart';
+import '../models/book.dart';
+import '../theme.dart';
+import '../widgets/book_cover.dart';
+import '../widgets/book_shelf.dart';
+import '../widgets/meter.dart';
+import 'add_book_screen.dart';
+
+// Fades in while the cover moves into place
+Future<void> openBook(BuildContext context, Book book, DatabaseHelper library) =>
+    Navigator.push(
+      context,
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 400),
+        reverseTransitionDuration: const Duration(milliseconds: 350),
+        pageBuilder: (_, _, _) => BookScreen(book: book, library: library),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
+    );
+
+// A book's journal, for reading. Changes are made on the edit screen.
+class BookScreen extends StatefulWidget {
+  final Book book;
+  final DatabaseHelper library;
+
+  const BookScreen({super.key, required this.book, required this.library});
+
+  @override
+  State<BookScreen> createState() => _BookScreenState();
+}
+
+class _BookScreenState extends State<BookScreen> {
+  late Book _book = widget.book;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.library.revision.addListener(_reload);
+    widget.library.localEdits.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.library.revision.removeListener(_reload);
+    widget.library.localEdits.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final List<Book> books;
+    try {
+      books = await widget.library.getAllBooks();
+    } catch (_) {
+      return; // Keep showing what we have
+    }
+    if (!mounted) return;
+    final latest = books.where((b) => b.id == _book.id).firstOrNull;
+    if (latest != null) {
+      setState(() => _book = latest);
+    } else if (ModalRoute.of(context)?.isCurrent ?? false) {
+      // Deleted here or on another device
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _edit() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => AddBookScreen(bookToEdit: _book, library: widget.library),
+      ),
+    );
+    if (mounted) await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(40, 28, 40, 40),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Back'),
+                ),
+                const Spacer(),
+                OutlinedButton.icon(
+                  onPressed: _edit,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(28),
+              ),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: AppColors.line, width: 2),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth < 700) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ColoredBox(color: AppColors.cream, child: _buildFacts()),
+                        _buildJournal(),
+                      ],
+                    );
+                  }
+                  final left = constraints.maxWidth * 0.36;
+                  return Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: left,
+                        child: const ColoredBox(color: AppColors.cream),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: left, child: _buildFacts()),
+                          Expanded(child: _buildJournal()),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFacts() {
+    final status = switch (_book.status) {
+      ReadingStatus.wantToRead => 'Want to read',
+      ReadingStatus.reading => 'Reading',
+      ReadingStatus.read => 'Read',
+    };
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        children: [
+          Hero(
+            tag: coverHeroTag(_book),
+            child: BookCover(_book, width: 208),
+          ),
+          const SizedBox(height: 24),
+          _buildFact('Status', Text(status, style: _factStyle)),
+          if (_book.series case final series? when series.isNotEmpty)
+            _buildFact('Series', Text(series, style: _factStyle)),
+          if (_book.startDate case final date?)
+            _buildFact('Started', Text(friendlyDate(date), style: _factStyle)),
+          if (_book.finishDate case final date?)
+            _buildFact('Finished', Text(friendlyDate(date), style: _factStyle)),
+          if (_book.rating case final rating?)
+            _buildFact('Rating', Meter.rating(rating.toInt(), size: 22)),
+          if (_book.spiceRating case final spice?)
+            _buildFact('Spice', Meter.spice(spice, size: 22)),
+          if (_book.wouldRecommend case final recommend?)
+            _buildFact(
+              'Recommend it?',
+              Text(recommend ? 'Yes' : 'Not really', style: _factStyle),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static const _factStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 16);
+
+  Widget _buildFact(String label, Widget value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.line, width: 2)),
+      ),
+      child: Row(
+        children: [
+          Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 16)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(alignment: Alignment.centerRight, child: value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJournal() {
+    bool has(String? text) => text != null && text.trim().isNotEmpty;
+    final sections = [
+      if (has(_book.quote))
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.petal,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: SelectableText(
+            _book.quote!,
+            style: heading(22).copyWith(fontWeight: FontWeight.w500, height: 1.4),
+          ),
+        ),
+      if (_book.feelings.isNotEmpty)
+        _buildSection(
+          'This book made me feel',
+          _buildChips(_book.feelings, AppColors.petal),
+        ),
+      if (has(_book.summary)) _buildSection('The plot', _buildText(_book.summary!)),
+      if (has(_book.notes))
+        _buildSection('What I thought', _buildText(_book.notes!)),
+      if (_book.characters.isNotEmpty)
+        _buildSection(
+          'Characters I loved',
+          _buildChips(_book.characters, AppColors.sage),
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.all(36),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_book.title, style: heading(40)),
+          const SizedBox(height: 6),
+          Text(
+            _book.author,
+            style: const TextStyle(fontSize: 19, color: AppColors.muted),
+          ),
+          for (final section in sections) ...[const SizedBox(height: 28), section],
+          if (sections.isEmpty) ...[
+            const SizedBox(height: 28),
+            const Text(
+              'Nothing written about this book yet.',
+              style: TextStyle(fontSize: 17),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _edit,
+              child: const Text('Write in your journal'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSection(String title, Widget child) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, style: heading(21)),
+      const SizedBox(height: 10),
+      child,
+    ],
+  );
+
+  Widget _buildText(String text) =>
+      SelectableText(text, style: const TextStyle(fontSize: 17, height: 1.6));
+
+  Widget _buildChips(List<String> labels, Color color) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final label in labels)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        ),
+    ],
+  );
+}

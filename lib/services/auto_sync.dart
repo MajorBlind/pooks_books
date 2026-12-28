@@ -17,6 +17,8 @@ class AutoSync {
 
   // True when syncing needs the user, not for passing faults like being offline
   final ValueNotifier<bool> needsAttention = ValueNotifier(false);
+  // Null while signed out
+  final ValueNotifier<SyncStatus?> status = ValueNotifier(null);
 
   AccountService? _account;
   SyncService? _sync;
@@ -76,6 +78,7 @@ class AutoSync {
   void _updateAttention() {
     needsAttention.value =
         _account?.email != null && _sync!.status.value.needsAttention;
+    status.value = _account?.email == null ? null : _sync!.status.value;
   }
 
   // Waits for a short pause, so several quick changes are sent together

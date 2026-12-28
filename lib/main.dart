@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
 import 'services/auto_sync.dart';
+import 'theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,11 +33,8 @@ class PooksBooksApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'pooks_books',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.pink.shade200),
-        useMaterial3: true,
-      ),
+      title: "Pooks' Books",
+      theme: buildTheme(),
       home: const HomeScreen(),
     );
   }

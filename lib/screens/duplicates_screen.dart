@@ -22,9 +22,7 @@ class _DuplicatesScreenState extends State<DuplicatesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color.fromARGB(255, 247, 195, 212),
       appBar: AppBar(
-        backgroundColor: Colors.pink.shade200,
         title: const Text('Books You Have Twice'),
       ),
       body: Center(

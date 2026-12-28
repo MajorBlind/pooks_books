@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-class JournalCard extends StatelessWidget{
+import '../theme.dart';
+
+class JournalCard extends StatelessWidget {
   final String title;
   final Color tagColor;
   final Widget child;
@@ -13,35 +15,28 @@ class JournalCard extends StatelessWidget{
   });
 
   @override
-  Widget build(BuildContext context){
+  Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration:BoxDecoration(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFECD9C9)),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.line, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: tagColor,
-              borderRadius: BorderRadius.circular(7),
+              // Lightened so the dark title is easy to read on every colour
+              color: Color.lerp(tagColor, Colors.white, 0.45),
+              borderRadius: BorderRadius.circular(16),
             ),
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
-            ),
+            child: Text(title, style: heading(16)),
           ),
-
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           child,
         ],
       ),
