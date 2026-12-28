@@ -1,0 +1,361 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../services/account_service.dart';
+import '../widgets/journal_card.dart';
+
+enum _Step { signIn, create, confirm, forgot, reset }
+
+const _minPasswordLength = 8;
+
+class AccountScreen extends StatefulWidget {
+  // Tests pass their own; the app opens the shared one
+  final AccountService? service;
+
+  const AccountScreen({super.key, this.service});
+
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _codeController = TextEditingController();
+
+  AccountService? _service;
+  StreamSubscription<void>? _changes;
+  _Step _step = _Step.signIn;
+  bool _busy = false;
+  String? _error;
+  String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    setState(() => _error = null);
+    try {
+      final service = widget.service ?? await AccountService.open();
+      if (!mounted) return;
+      _changes = service.changes.listen((_) {
+        if (mounted) setState(() {});
+      }, onError: (_) {});
+      setState(() => _service = service);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Accounts could not be opened.\n$e');
+    }
+  }
+
+  void _goTo(_Step step, {String? notice}) {
+    setState(() {
+      _step = step;
+      _error = null;
+      _notice = notice;
+      _codeController.clear();
+      _passwordController.clear();
+    });
+  }
+
+  // Runs one action at a time and shows any problem on the page
+  Future<void> _run(Future<void> Function(AccountService service) action) async {
+    final service = _service;
+    if (_busy || service == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await action(service);
+    } on AccountError catch (e) {
+      if (!mounted) return;
+      if (e.needsConfirmation) _goTo(_Step.confirm);
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _submit() {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final code = _codeController.text.trim();
+
+    final needsCode = _step == _Step.confirm || _step == _Step.reset;
+    final choosesPassword = _step == _Step.create || _step == _Step.reset;
+    String? problem;
+    if (!email.contains('@')) {
+      problem = 'Enter your email address.';
+    } else if (needsCode && code.isEmpty) {
+      problem = 'Enter the code from the email.';
+    } else if (_step == _Step.signIn && password.isEmpty) {
+      problem = 'Enter your password.';
+    } else if (choosesPassword && password.length < _minPasswordLength) {
+      problem = 'Use a password with at least $_minPasswordLength characters.';
+    }
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+
+    _run((service) async {
+      switch (_step) {
+        case _Step.signIn:
+          await service.signIn(email, password);
+          if (mounted) _goTo(_Step.signIn);
+        case _Step.create:
+          final needsCode = await service.createAccount(email, password);
+          if (mounted) _goTo(needsCode ? _Step.confirm : _Step.signIn);
+        case _Step.confirm:
+          await service.confirmEmail(email, code);
+          if (mounted) _goTo(_Step.signIn);
+        case _Step.forgot:
+          await service.sendPasswordReset(email);
+          if (mounted) _goTo(_Step.reset);
+        case _Step.reset:
+          await service.resetPassword(email, code, password);
+          if (mounted) _goTo(_Step.signIn, notice: 'Your password was changed.');
+      }
+    });
+  }
+
+  Future<void> _confirmDelete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete your account?'),
+        content: const Text(
+          'This permanently deletes your account and the copy of your library '
+          'stored online. Books on this device are kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete account'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run((service) async {
+      await service.deleteAccount();
+      if (mounted) _goTo(_Step.signIn, notice: 'Your account was deleted.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = _service?.email;
+    // Entering a reset code signs the user in before the password is changed,
+    // so stay on that step until it's finished
+    final signedIn = email != null && _step != _Step.reset;
+
+    return Scaffold(
+      backgroundColor: const Color.fromARGB(255, 247, 195, 212),
+      appBar: AppBar(
+        backgroundColor: Colors.pink.shade200,
+        title: const Text('Account'),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_service == null)
+                _buildOpening()
+              else if (signedIn)
+                _buildSignedIn(email)
+              else
+                _buildForm(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOpening() {
+    if (_error == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return Column(
+      children: [
+        Text(_error!, textAlign: TextAlign.center),
+        TextButton(onPressed: _open, child: const Text('Try again')),
+      ],
+    );
+  }
+
+  Widget _buildSignedIn(String email) {
+    return JournalCard(
+      title: 'Signed In',
+      tagColor: const Color(0xFFA9B79E),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(email, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('Signing out keeps the books on this device.'),
+          ..._buildMessages(),
+          const SizedBox(height: 14),
+          ElevatedButton(
+            onPressed: _busy ? null : () => _run((service) => service.signOut()),
+            child: const Text('Sign out'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            onPressed: _busy ? null : _confirmDelete,
+            child: const Text('Delete account'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForm() {
+    final (title, help, button) = switch (_step) {
+      _Step.signIn => (
+        'Sign In',
+        'An account is optional. It keeps your library the same on all your devices.',
+        'Sign in',
+      ),
+      _Step.create => (
+        'Create Account',
+        'Your synced books are stored online. Other users can\'t see them, but '
+            'the person who runs Pooks\' Books technically could.',
+        'Create account',
+      ),
+      _Step.confirm => (
+        'Confirm Your Email',
+        'Enter the code we emailed you. If the email has a link instead, click '
+            'it, then come back and sign in.',
+        'Confirm',
+      ),
+      _Step.forgot => (
+        'Reset Password',
+        'We\'ll email you a code to choose a new password.',
+        'Send code',
+      ),
+      _Step.reset => (
+        'Choose a New Password',
+        'If that email has an account, a code is on its way.',
+        'Change password',
+      ),
+    };
+    final asksForCode = _step == _Step.confirm || _step == _Step.reset;
+    final asksForPassword =
+        _step == _Step.signIn || _step == _Step.create || _step == _Step.reset;
+    final newPassword = _step != _Step.signIn;
+
+    return JournalCard(
+      title: title,
+      tagColor: const Color(0xFFD98D74),
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(help),
+            TextField(
+              controller: _emailController,
+              // The code belongs to this address, so don't let it change
+              enabled: !_busy && !asksForCode,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.email],
+              decoration: const InputDecoration(labelText: 'Email'),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (asksForCode)
+              TextField(
+                controller: _codeController,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                decoration: const InputDecoration(labelText: 'Code'),
+                onSubmitted: (_) => _submit(),
+              ),
+            if (asksForPassword)
+              TextField(
+                controller: _passwordController,
+                enabled: !_busy,
+                obscureText: true,
+                autofillHints: [
+                  newPassword
+                      ? AutofillHints.newPassword
+                      : AutofillHints.password,
+                ],
+                decoration: InputDecoration(
+                  labelText: newPassword ? 'New password' : 'Password',
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+            ..._buildMessages(),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(_busy ? 'Please wait...' : button),
+            ),
+            const SizedBox(height: 4),
+            if (_step == _Step.signIn) ...[
+              _buildLink('Create an account', () => _goTo(_Step.create)),
+              _buildLink('Forgot your password?', () => _goTo(_Step.forgot)),
+            ] else ...[
+              if (_step == _Step.confirm)
+                _buildLink(
+                  'Send a new code',
+                  () => _run((service) async {
+                    await service.resendConfirmation(
+                      _emailController.text.trim(),
+                    );
+                    if (mounted) {
+                      setState(() => _notice = 'A new code is on its way.');
+                    }
+                  }),
+                ),
+              if (_step == _Step.reset)
+                _buildLink('Send a new code', () => _goTo(_Step.forgot)),
+              _buildLink('Back to sign in', () => _goTo(_Step.signIn)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLink(String label, VoidCallback onPressed) =>
+      TextButton(onPressed: _busy ? null : onPressed, child: Text(label));
+
+  List<Widget> _buildMessages() => [
+    if (_error != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(_error!, style: const TextStyle(color: Colors.red)),
+      ),
+    if (_notice != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(_notice!),
+      ),
+  ];
+}

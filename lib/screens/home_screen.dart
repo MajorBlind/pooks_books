@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'account_screen.dart';
 import 'book_list_screen.dart';
 import 'goals_screen.dart';
 
@@ -13,6 +14,16 @@ class HomeScreen extends StatelessWidget{
         appBar: AppBar(
           backgroundColor: Colors.pink.shade200,
           title: const Text('Pooks\' Books <3'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.account_circle_outlined),
+              tooltip: 'Account',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const AccountScreen()),
+              ),
+            ),
+          ],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(48),
             child: Container(
