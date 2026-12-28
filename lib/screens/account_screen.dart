@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/duplicate_pair.dart';
 import '../services/account_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/journal_card.dart';
+import 'duplicates_screen.dart';
 
 enum _Step { signIn, create, confirm, forgot, reset }
 
@@ -140,13 +142,68 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   void _syncNow() => _run((_) async {
-    final result = await _sync.sync();
+    SyncResult result;
+    try {
+      result = await _sync.sync();
+    } on AccountError catch (e) {
+      if (!e.differentAccount || !mounted || !await _confirmRelink()) rethrow;
+      await _sync.relink();
+      result = await _sync.sync();
+    }
+
+    var waiting = result.duplicates.isNotEmpty;
+    if (waiting && mounted) {
+      final choices = await Navigator.push<Map<DuplicatePair, DuplicateChoice>>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => DuplicatesScreen(pairs: result.duplicates),
+        ),
+      );
+      if (choices != null) {
+        await _sync.resolveDuplicates(choices);
+        result = await _sync.sync();
+        waiting = result.duplicates.isNotEmpty;
+      }
+    }
+
     if (!mounted) return;
     setState(() {
-      _notice = result.problems.isEmpty ? 'Your library is up to date.' : null;
       if (result.problems.isNotEmpty) _error = result.problems.join('\n');
+      if (waiting) {
+        _notice =
+            'Some books are waiting for you to choose whether to combine them. '
+            'Press Sync now when you\'re ready.';
+      } else if (result.problems.isEmpty) {
+        _notice = 'Your library is up to date.';
+      }
     });
   });
+
+  Future<bool> _confirmRelink() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Use this library with this account?'),
+        content: Text(
+          'The books on this device were synced with a different account. If '
+          'they aren\'t yours, choose Cancel.\n\nIf you continue, they will be '
+          'added to ${_service?.email}. The other account keeps its online '
+          'copy, but this device will stop syncing with it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Add to this account'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
 
   Future<void> _confirmDelete() async {
     final confirmed = await showDialog<bool>(

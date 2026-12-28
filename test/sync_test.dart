@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pooks_rev/database/database_helper.dart';
 import 'package:pooks_rev/models/book.dart';
+import 'package:pooks_rev/models/duplicate_pair.dart';
 import 'package:pooks_rev/services/account_service.dart';
 import 'package:pooks_rev/services/sync_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -372,5 +373,155 @@ void main() {
     final results = await Future.wait([a.sync.sync(), a.sync.sync()]);
     expect(identical(results[0], results[1]), isTrue);
     expect(server.requests, 2);
+  });
+
+  group('books already on both devices', () {
+    final hereBook = Book(
+      title: ' the  Hobbit',
+      author: 'J.R.R. Tolkien',
+      status: ReadingStatus.reading,
+      rating: 4,
+      notes: 'Notes from here',
+      characters: ['Bilbo'],
+      feelings: ['cozy'],
+    );
+    final onlineBook = Book(
+      title: 'The Hobbit',
+      author: 'J.R.R. Tolkien',
+      status: ReadingStatus.read,
+      rating: 5,
+      notes: 'Notes from online',
+      quote: 'In a hole in the ground',
+      characters: ['Bilbo', 'Gandalf'],
+      wouldRecommend: true,
+    );
+
+    // A synced first. B has its own copy, plus a book only it has.
+    Future<(_Device, _Device, DuplicatePair)> bothHaveIt() async {
+      final a = await device(), b = await device();
+      await a.library.insertBook(onlineBook);
+      await a.sync.sync();
+      await b.library.insertBook(hereBook);
+      await add(b, 'Only here');
+      final result = await b.sync.sync();
+      expect(result.sent, 1);
+      return (a, b, result.duplicates.single);
+    }
+
+    test('nothing is combined or sent until the user chooses', () async {
+      final (a, b, pair) = await bothHaveIt();
+      expect(pair.differences.map((d) => d.label), ['Status', 'Rating']);
+      expect(await b.titles(), [' the  Hobbit', 'Only here', 'The Hobbit']);
+
+      // Still waiting, so it's asked again rather than sent
+      final again = await b.sync.sync();
+      expect((again.sent, again.duplicates.length), (0, 1));
+      await a.sync.sync();
+      expect(await a.titles(), ['Only here', 'The Hobbit']);
+    });
+
+    for (final keepHere in [true, false]) {
+      test('combining keeps text from both (keepHere: $keepHere)', () async {
+        final (a, b, pair) = await bothHaveIt();
+        await b.sync.resolveDuplicates({
+          pair: keepHere
+              ? DuplicateChoice.combineKeepingHere
+              : DuplicateChoice.combineKeepingOnline,
+        });
+        expect((await b.sync.sync()).duplicates, isEmpty);
+        await a.sync.sync();
+
+        for (final d in [a, b]) {
+          final books = await d.library.getAllBooks();
+          expect(books, hasLength(2));
+          final book = books.singleWhere((b) => b.author != 'x');
+          expect(book.rating, keepHere ? 4 : 5);
+          expect(
+            book.status,
+            keepHere ? ReadingStatus.reading : ReadingStatus.read,
+          );
+          expect(book.notes, contains('Notes from here'));
+          expect(book.notes, contains('Notes from online'));
+          expect(book.quote, onlineBook.quote);
+          expect(book.characters.toSet(), {'Bilbo', 'Gandalf'});
+          expect(book.feelings, ['cozy']);
+          expect(book.wouldRecommend, isTrue);
+        }
+      });
+    }
+
+    test('keeping both sends the second copy and never asks again', () async {
+      final (a, b, pair) = await bothHaveIt();
+      await b.sync.resolveDuplicates({pair: DuplicateChoice.keepBoth});
+      expect((await b.sync.sync()).duplicates, isEmpty);
+      expect((await b.sync.sync()).duplicates, isEmpty);
+      await a.sync.sync();
+      expect(await a.titles(), hasLength(3));
+      expect(await b.titles(), hasLength(3));
+    });
+
+    test('a copy edited while deciding is asked about again', () async {
+      final (_, b, pair) = await bothHaveIt();
+      server.time += 1000;
+      await b.library.updateBook(
+        Book(
+          id: pair.here.id,
+          title: 'The Hobbit',
+          author: 'J.R.R. Tolkien',
+          notes: 'New words',
+        ),
+      );
+      await b.sync.resolveDuplicates({pair: DuplicateChoice.combineKeepingOnline});
+      final result = await b.sync.sync();
+      expect(result.duplicates.single.here.notes, 'New words');
+    });
+
+    test('several copies are paired one to one, most alike first', () async {
+      final a = await device(), b = await device();
+      for (final d in [a, b]) {
+        // The devices hold the same two reads in opposite order
+        for (final rating in d == a ? [2.0, 5.0] : [5.0, 2.0]) {
+          await d.library.insertBook(
+            Book(title: 'Emma', author: 'Jane Austen', rating: rating),
+          );
+        }
+        if (d == a) await a.sync.sync();
+      }
+      final pairs = (await b.sync.sync()).duplicates;
+      expect(pairs, hasLength(2));
+      expect(pairs.expand((p) => p.differences), isEmpty);
+      expect(pairs.map((p) => p.online.id).toSet(), hasLength(2));
+    });
+
+    test('a second copy added after the first sync is left alone', () async {
+      final a = await device();
+      await add(a, 'Dune');
+      await a.sync.sync();
+      await add(a, 'Dune');
+      final result = await a.sync.sync();
+      expect((result.sent, result.duplicates.length), (1, 0));
+    });
+
+    test('an interrupted first sync still asks afterwards', () async {
+      final a = await device(), b = await device();
+      await add(a, 'Dune');
+      await a.sync.sync();
+      await add(b, 'Dune');
+      server.online = false;
+      await expectLater(b.sync.sync(), failsWith('reach'));
+      server.online = true;
+      expect((await b.sync.sync()).duplicates, hasLength(1));
+    });
+  });
+
+  test('a library can be moved to another account on purpose', () async {
+    final a = await device();
+    await add(a, 'Mine');
+    await a.sync.sync();
+    final other = await device(userId: _otherUserId, library: a.library);
+    await other.sync.relink();
+    expect((await other.sync.sync()).sent, 1);
+    expect(server.books, hasLength(2));
+    await expectLater(a.sync.sync(), failsWith('different account'));
   });
 }

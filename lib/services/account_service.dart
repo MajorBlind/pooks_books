@@ -16,8 +16,14 @@ class AccountError implements Exception {
   final String message;
   // True when the account exists but its email hasn't been confirmed yet
   final bool needsConfirmation;
+  // True when the library on this device was synced with another account
+  final bool differentAccount;
 
-  const AccountError(this.message, {this.needsConfirmation = false});
+  const AccountError(
+    this.message, {
+    this.needsConfirmation = false,
+    this.differentAccount = false,
+  });
 
   @override
   String toString() => message;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../database/database_helper.dart';
+import '../models/duplicate_pair.dart';
 import 'account_service.dart';
 
 const _pullSize = 200;
@@ -17,11 +18,14 @@ class SyncResult {
   final int sent;
   // Books the server refused, described for the user
   final List<String> problems;
+  // Books held back until the user chooses whether to combine them
+  final List<DuplicatePair> duplicates;
 
   const SyncResult({
     this.received = 0,
     this.sent = 0,
     this.problems = const [],
+    this.duplicates = const [],
   });
 }
 
@@ -44,6 +48,13 @@ class SyncService {
   // Forgets which account this library belongs to. Books are kept.
   Future<void> unlink() => _library.linkTo(null);
 
+  // Moves this library to the signed-in account. The old account keeps its
+  // online books.
+  Future<void> relink() => _library.linkTo(_client.auth.currentUser?.id);
+
+  Future<void> resolveDuplicates(Map<DuplicatePair, DuplicateChoice> choices) =>
+      _library.resolveDuplicates(choices);
+
   Future<SyncResult> _sync() async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw const AccountError('Sign in to sync your library.');
@@ -54,11 +65,13 @@ class SyncService {
     } else if (state.userId != userId) {
       throw const AccountError(
         'The library on this device belongs to a different account.',
+        differentAccount: true,
       );
     }
 
     // Read first, so books changed on both sides are settled before sending
     var received = await _pull(userId);
+    final duplicates = await _library.findDuplicates();
     final push = await _push(userId);
     // The server kept its own copy of some books, so fetch those
     if (push.skipped) received += await _pull(userId);
@@ -66,6 +79,7 @@ class SyncService {
       received: received,
       sent: push.sent,
       problems: push.problems,
+      duplicates: duplicates,
     );
   }
 

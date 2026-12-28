@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:path/path.dart';
 // Book model
 import '../models/book.dart';
+import '../models/duplicate_pair.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -105,6 +106,8 @@ class DatabaseHelper {
     // deletedAt: set when a book is deleted, so the deletion can sync too
     // syncedAt: the updatedAt the server is known to have. If it differs from
     //   updatedAt, the book still needs to be sent.
+    // checkDuplicate: 1 for books that were here before the library joined an
+    //   account, until they've been compared with the online library
     //
     // Must be safe to repeat: app version 1.0.2 opens an upgraded library and
     // marks it as version 1 again, leaving these columns in place.
@@ -116,6 +119,7 @@ class DatabaseHelper {
           'updatedAt': 'INTEGER',
           'deletedAt': 'INTEGER',
           'syncedAt': 'INTEGER',
+          'checkDuplicate': 'INTEGER',
         };
         for (final MapEntry(key: name, value: type) in syncColumns.entries) {
             if (!existing.contains(name)) {
@@ -267,7 +271,10 @@ class DatabaseHelper {
       final db = await database;
       await db.transaction((txn) async {
         await txn.update('sync_state', {'userId': userId, 'pulledTo': null});
-        await txn.update('books', {'syncedAt': null});
+        await txn.update('books', {
+          'syncedAt': null,
+          'checkDuplicate': userId == null ? null : 1,
+        });
       });
     }
 
@@ -284,9 +291,119 @@ class DatabaseHelper {
       );
       return db.query(
         'books',
-        where: 'syncedAt IS NULL OR syncedAt <> updatedAt',
+        where:
+            'checkDuplicate IS NULL AND (syncedAt IS NULL OR syncedAt <> updatedAt)',
         orderBy: 'id',
       );
+    }
+
+    // Finds books that were already here and also exist online under another
+    // ID. They aren't sent until the user decides. Call this only after reading
+    // the whole online library, because every other book is cleared for sending.
+    Future<List<DuplicatePair>> findDuplicates() async{
+      final db = await database;
+      return db.transaction((txn) async {
+        final waiting = await txn.query(
+          'books',
+          where: 'checkDuplicate = 1 AND deletedAt IS NULL',
+          orderBy: 'id',
+        );
+        if (waiting.isEmpty) {
+          await txn.update('books', {'checkDuplicate': null});
+          return const [];
+        }
+
+        final online = <String, List<Map<String, Object?>>>{};
+        for (final row in await txn.query(
+          'books',
+          where: 'syncedAt IS NOT NULL AND deletedAt IS NULL',
+          orderBy: 'id',
+        )) {
+          online.putIfAbsent(DuplicatePair.matchKey(Book.fromMap(row)), () => []).add(row);
+        }
+
+        final pairs = <DuplicatePair>[];
+        for (final row in waiting) {
+          final here = Book.fromMap(row);
+          final matches = online[DuplicatePair.matchKey(here)] ?? [];
+          if (matches.isEmpty) {
+            await txn.update(
+              'books',
+              {'checkDuplicate': null},
+              where: 'id = ?',
+              whereArgs: [here.id],
+            );
+            continue;
+          }
+          // With several copies, such as a reread, pair the most alike
+          DuplicatePair pairWith(Map<String, Object?> match) => DuplicatePair(
+            here: here,
+            online: Book.fromMap(match),
+            hereEdited: row['updatedAt'] as int,
+            onlineEdited: match['updatedAt'] as int,
+          );
+          final best = matches.reduce(
+            (a, b) =>
+                pairWith(b).differences.length < pairWith(a).differences.length
+                ? b
+                : a,
+          );
+          matches.remove(best);
+          pairs.add(pairWith(best));
+        }
+        await txn.update(
+          'books',
+          {'checkDuplicate': null},
+          where: 'deletedAt IS NOT NULL',
+        );
+        return pairs;
+      });
+    }
+
+    // Skips any pair where either copy has changed since the user was asked.
+    // The next sync asks about it again.
+    Future<void> resolveDuplicates(
+      Map<DuplicatePair, DuplicateChoice> choices,
+    ) async{
+      final db = await database;
+      await db.transaction((txn) async {
+        Future<bool> unchanged(int? id, int edited) async => (await txn.query(
+          'books',
+          where: 'id = ? AND updatedAt = ? AND deletedAt IS NULL',
+          whereArgs: [id, edited],
+        )).isNotEmpty;
+
+        for (final MapEntry(key: pair, value: choice) in choices.entries) {
+          if (!await unchanged(pair.here.id, pair.hereEdited) ||
+              !await unchanged(pair.online.id, pair.onlineEdited)) {
+            continue;
+          }
+          if (choice == DuplicateChoice.keepBoth) {
+            await txn.update(
+              'books',
+              {'checkDuplicate': null},
+              where: 'id = ?',
+              whereArgs: [pair.here.id],
+            );
+            continue;
+          }
+          final combined = pair.combine(
+            keepHere: choice == DuplicateChoice.combineKeepingHere,
+          );
+          await txn.update(
+            'books',
+            {
+              ...combined.toMap(),
+              'updatedAt': await _nextEditTime(txn, pair.online.id),
+            },
+            where: 'id = ?',
+            whereArgs: [pair.online.id],
+          );
+          // This copy was never sent anywhere, so no deletion marker is needed
+          await txn.delete('books', where: 'id = ?', whereArgs: [pair.here.id]);
+        }
+      });
+      revision.value++;
     }
 
     // Records what the server stored, unless the book has been edited since

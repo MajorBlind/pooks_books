@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:pooks_rev/models/book.dart';
+import 'package:pooks_rev/models/duplicate_pair.dart';
 import 'package:pooks_rev/screens/account_screen.dart';
 import 'package:pooks_rev/services/account_service.dart';
 import 'package:pooks_rev/services/sync_service.dart';
@@ -15,9 +17,27 @@ import 'support/fake_auth.dart';
 class _FakeSync implements SyncService {
   SyncResult result = const SyncResult();
   bool unlinked = false;
+  bool belongsToAnother = false;
+  Map<DuplicatePair, DuplicateChoice>? choices;
 
   @override
-  Future<SyncResult> sync() async => result;
+  Future<SyncResult> sync() async {
+    if (belongsToAnother) {
+      throw const AccountError('A different account.', differentAccount: true);
+    }
+    return result;
+  }
+
+  @override
+  Future<void> relink() async => belongsToAnother = false;
+
+  @override
+  Future<void> resolveDuplicates(
+    Map<DuplicatePair, DuplicateChoice> choices,
+  ) async {
+    this.choices = choices;
+    result = const SyncResult();
+  }
 
   @override
   Future<void> unlink() async => unlinked = true;
@@ -232,5 +252,50 @@ void main() {
     await tap(tester, 'Sync now');
     expect(find.text('"Dune" could not be synced.'), findsOneWidget);
     expect(find.text('Your library is up to date.'), findsNothing);
+  });
+
+  testWidgets('asks about duplicates, and can decide later', (tester) async {
+    DuplicatePair pair(String title, double here, double online) =>
+        DuplicatePair(
+          here: Book(id: 1, title: title, author: 'x', rating: here),
+          online: Book(id: 2, title: title, author: 'x', rating: online),
+          hereEdited: 1,
+          onlineEdited: 1,
+        );
+    final differs = pair('Dune', 4, 5), same = pair('Emma', 3, 3);
+    await signIn(tester);
+    sync.result = SyncResult(duplicates: [differs, same]);
+
+    await tap(tester, 'Sync now');
+    expect(find.text('Rating: 4/5 here, 5/5 online'), findsOneWidget);
+    await tap(tester, 'Decide later');
+    expect(sync.choices, isNull);
+    expect(find.textContaining('waiting for you'), findsOneWidget);
+
+    await tap(tester, 'Sync now');
+    await tap(tester, 'Combine, using the online details');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Keep both');
+    await tap(tester, 'Continue');
+    expect(sync.choices, {
+      differs: DuplicateChoice.combineKeepingOnline,
+      same: DuplicateChoice.keepBoth,
+    });
+    expect(find.text('Your library is up to date.'), findsOneWidget);
+  });
+
+  testWidgets('moves a library to another account only if asked', (tester) async {
+    await signIn(tester);
+    sync.belongsToAnother = true;
+    await tap(tester, 'Sync now');
+    await tap(tester, 'Cancel');
+    expect(sync.belongsToAnother, isTrue);
+    expect(find.text('A different account.'), findsOneWidget);
+
+    await tap(tester, 'Sync now');
+    await tap(tester, 'Add to this account');
+    expect(sync.belongsToAnother, isFalse);
+    expect(find.text('Your library is up to date.'), findsOneWidget);
   });
 }
