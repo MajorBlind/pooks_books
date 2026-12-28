@@ -57,8 +57,10 @@ class BookLook {
 class BookCover extends StatelessWidget {
   final Book book;
   final double? width;
+  // Only for the form, which keeps the colours steady while a title is typed
+  final BookLook? look;
 
-  const BookCover(this.book, {super.key, this.width});
+  const BookCover(this.book, {super.key, this.width, this.look});
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +102,7 @@ class BookCover extends StatelessWidget {
   );
 
   Widget _drawn() {
-    final look = BookLook.of(book);
+    final look = this.look ?? BookLook.of(book);
     return Material(
       color: look.background,
       child: CustomPaint(

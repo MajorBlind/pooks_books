@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:pooks_rev/models/book.dart';
 import 'package:pooks_rev/screens/add_book_screen.dart';
 import 'package:pooks_rev/theme.dart';
+import 'package:pooks_rev/widgets/book_cover.dart';
 
 final _book = Book(
   id: 1,
@@ -95,5 +96,111 @@ void main() {
 
       expect(tester.takeException(), isNull);
     }, () => MockClient((_) => response.future));
+  });
+
+  for (final width in [420.0, 800.0]) {
+    testWidgets('Save and the cover preview work at $width wide', (tester) async {
+      tester.view.physicalSize = Size(width, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(theme: buildTheme(), home: const AddBookScreen()),
+      );
+
+      BookCover preview() => tester.widget(find.byType(BookCover));
+      final before = preview().look;
+      await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Emma');
+      await tester.pump();
+      expect(preview().book.title, 'Emma');
+      expect(preview().look, same(before));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(preview().look, isNot(same(before)));
+
+      await tester.scrollUntilVisible(
+        find.text('Characters I loved'),
+        300,
+        scrollable: find.byType(Scrollable).at(width < 720 ? 0 : 1),
+      );
+      expect(find.text('Save Book').hitTestable(), findsOneWidget);
+      if (width >= 720) {
+        expect(find.byType(BookCover).hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Enter adds a feeling once', (tester) async {
+    _useTallWindow(tester);
+    await tester.pumpWidget(const MaterialApp(home: AddBookScreen()));
+    final field = find.widgetWithText(TextField, 'Add your own feeling...');
+    for (var i = 0; i < 2; i++) {
+      await tester.enterText(field, 'Cozy');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+    }
+    expect(find.widgetWithText(FilterChip, 'Cozy'), findsOneWidget);
+  });
+
+  group('leaving the form', () {
+    Future<void> open(WidgetTester tester) async {
+      _useTallWindow(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => AddBookScreen(bookToEdit: _book),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('does not ask when nothing changed', (tester) async {
+      await open(tester);
+      // Changed and changed back
+      final title = find.widgetWithText(TextField, 'Title');
+      await tester.enterText(title, 'Emma');
+      await tester.enterText(title, 'Dune');
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsNothing);
+      expect(find.byType(AddBookScreen), findsNothing);
+    });
+
+    testWidgets('asks first when something was typed', (tester) async {
+      await open(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'I think the book...'), 'Sandy');
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sandy'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddBookScreen), findsNothing);
+    });
+
+    testWidgets('asks first when a rating was tapped', (tester) async {
+      await open(tester);
+      await tester.tap(find.byIcon(Icons.favorite).at(4));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+    });
   });
 }
