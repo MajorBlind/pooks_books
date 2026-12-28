@@ -16,6 +16,7 @@ class _BookListScreenState extends State<BookListScreen> {
   List<Book> books = [];
 
   bool isLoading = true;
+  Object? loadError;
 
   @override
   void initState(){
@@ -24,11 +25,21 @@ class _BookListScreenState extends State<BookListScreen> {
   }
 
   Future<void> _loadBooks() async{
-    final loadedBooks = await DatabaseHelper.instance.getAllBooks();
-    setState(() {
-      books = loadedBooks;
-      isLoading = false;
-    });
+    try {
+      final loadedBooks = await DatabaseHelper.instance.getAllBooks();
+      if (!mounted) return;
+      setState(() {
+        books = loadedBooks;
+        isLoading = false;
+        loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        loadError = e;
+      });
+    }
   }
 
   @override
@@ -37,6 +48,16 @@ class _BookListScreenState extends State<BookListScreen> {
       backgroundColor: const Color.fromARGB(255, 247, 195, 212),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Your library could not be opened.\n$loadError', textAlign: TextAlign.center),
+                  TextButton(onPressed: _loadBooks, child: const Text('Try again')),
+                ],
+              ),
+            )
           : books.isEmpty
               ? const Center (child: Text('No books yet - Add one!'))
               : ListView(
