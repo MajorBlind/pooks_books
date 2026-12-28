@@ -9,6 +9,8 @@ import 'book_cover.dart';
 String coverHeroTag(Book book) => 'cover-${book.id}';
 
 const _gap = 3.0;
+// Extra room on each side of a turned book, so it doesn't touch its neighbours
+const _turnedSpace = 12.0;
 const _sidePadding = 20.0;
 const _turnTime = Duration(milliseconds: 450);
 
@@ -21,11 +23,12 @@ List<List<Book>> packShelves(List<Book> books, double width) {
   for (final book in books) {
     final look = BookLook.of(book);
     final spine = look.thickness + _gap;
-    final turn = max(widestTurn, look.coverWidth);
+    final turnedWidth = look.coverWidth + _turnedSpace * 2;
+    final turn = max(widestTurn, turnedWidth);
     if (shelves.isEmpty || used + spine + turn > width - _sidePadding * 2) {
       shelves.add([book]);
       used = spine;
-      widestTurn = look.coverWidth;
+      widestTurn = turnedWidth;
     } else {
       shelves.last.add(book);
       used += spine;
@@ -83,7 +86,10 @@ class _BookShelfState extends State<BookShelf> {
     var left = _sidePadding;
     for (final book in widget.books) {
       final look = BookLook.of(book);
-      left += (book.id == _turned ? look.coverWidth : look.thickness) + _gap;
+      left += _gap +
+          (book.id == _turned
+              ? look.coverWidth + _turnedSpace * 2
+              : look.thickness);
       if (x < left) return book;
     }
     return null;
@@ -213,7 +219,8 @@ class _TurningBook extends StatelessWidget {
     final spineWidth = look.thickness * cos(angle);
     final coverWidth = look.coverWidth * sin(angle);
 
-    return SizedBox(
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: _turnedSpace * out),
       width: spineWidth + coverWidth,
       height: look.height,
       child: Transform.translate(
