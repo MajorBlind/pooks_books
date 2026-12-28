@@ -32,7 +32,7 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 
 | Platform | Status |
 |---|---|
-| macOS | ✅ Supported (auto-updates included) |
+| macOS 12 (Monterey) or later | ✅ Supported (auto-updates included) |
 | Windows | 🚧 Coming soon |
 | Linux | 🚧 Coming soon |
 | Mobile (iOS/Android) | 🚧 Planned for a future release |
