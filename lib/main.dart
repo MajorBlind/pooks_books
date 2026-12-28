@@ -3,18 +3,25 @@ import 'package:flutter/material.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(const PooksBooksApp());
+  _startAutoUpdater();
+}
 
-  if (Platform.isMacOS || Platform.isWindows) {
+// Runs after the app has launched so an updater failure can't block startup
+Future<void> _startAutoUpdater() async {
+  if (!Platform.isMacOS && !Platform.isWindows) return;
+
+  try {
     await autoUpdater.setFeedURL(
       'https://raw.githubusercontent.com/MajorBlind/pooks_books/main/appcast.xml',
     );
     await autoUpdater.checkForUpdates();
     await autoUpdater.setScheduledCheckInterval(86400);
+  } catch (e) {
+    debugPrint('Auto-updater failed to start: $e');
   }
-
-  runApp(const PooksBooksApp());
 }
 
 class PooksBooksApp extends StatelessWidget {

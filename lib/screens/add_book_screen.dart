@@ -513,7 +513,8 @@ class _AddBookScreenState extends State<AddBookScreen>{
             icon,
             color: filled ? color: color.withValues(alpha: 0.25),
           ),
-          onPressed: () => onChanged(index + 1),
+          // Tapping the current rating again clears it
+          onPressed: () => onChanged(index + 1 == value ? 0 : index + 1),
         );
       }),
     );
@@ -526,31 +527,40 @@ class _AddBookScreenState extends State<AddBookScreen>{
 
     try{
       final url = await BookCoverService.fetchCoverUrl(_titleController.text, _authorController.text);
+      if(!mounted) return;
       setState(() {
-        _coverPath = url;
+        // Keep the existing cover when the search finds nothing
+        _coverPath = url ?? _coverPath;
         _isFetchingCover = false;
       });
-      if(url == null && context.mounted){
+      if(url == null){
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('No cover found this title/author')),
         );
       }
     }catch (e){
+      if(!mounted) return;
       setState(() => _isFetchingCover = false);
-
-      if(context.mounted){
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cover search failed: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cover search failed: $e')),
+      );
     }
   }
 
   Future<void> _saveBook() async{
+    final title = _titleController.text.trim();
+    final author = _authorController.text.trim();
+    if(title.isEmpty || author.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please add a title and an author')),
+      );
+      return;
+    }
+
     final book = Book(
       id: widget.bookToEdit?.id,
-      title: _titleController.text,
-      author: _authorController.text,
+      title: title,
+      author: author,
       series: _seriesController.text.isEmpty ? null : _seriesController.text,
       status: _status,
       startDate: _startDate,
@@ -572,7 +582,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
       await DatabaseHelper.instance.insertBook(book);
     }
 
-    if(context.mounted){
+    if(mounted){
       Navigator.pop(context);
     }
   }
@@ -598,7 +608,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
 
     if(confirmed == true){
       await DatabaseHelper.instance.deleteBook(widget.bookToEdit!.id!);
-      if(context.mounted){
+      if(mounted){
         Navigator.pop(context);
       }
     }

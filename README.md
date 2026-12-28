@@ -15,7 +15,7 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 - **Rich reviews** — Rate books, jot your favorite quote, and track whether you'd recommend it with simple Yes / Maybe / Not Really pills
 - **Feelings & characters tracking** — Tag how a book made you feel with multi-select chips (add your own), and keep a running, growable list of characters
 - **Automatic cover art** — Book covers are fetched automatically via the Open Library API
-- **Reading goals dashboard** — Set a yearly reading goal and track progress with a donut chart
+- **Reading goals dashboard** — See how much of your library you've read with a donut chart
 - **Auto-updates** — The app checks for and installs new versions on its own, so you're always on the latest release
 - **Local & private** — Your library is stored locally in a SQLite database — no account, no cloud sync required
 
@@ -23,12 +23,10 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 
 - **[Flutter](https://flutter.dev) / Dart** — cross-platform desktop UI framework
 - **sqflite_common_ffi** — local SQLite database
-- **fl_chart** — reading goals donut chart
+- **fl_chart** — reading progress donut chart
 - **http** — networking for cover art lookups
 - **[Open Library API](https://openlibrary.org/developers/api)** — book cover art
-- **shared_preferences** — lightweight settings storage (e.g. yearly reading goal)
 - **auto_updater** — in-app update checking and installation
-- **GitHub Actions** — CI/CD pipeline that builds macOS, Windows, and Linux binaries in parallel and attaches them to a GitHub Release whenever a version tag is pushed
 
 ## Compatibility
 
