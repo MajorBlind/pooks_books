@@ -524,4 +524,45 @@ void main() {
     expect(server.books, hasLength(2));
     await expectLater(a.sync.sync(), failsWith('different account'));
   });
+
+  test('status reports success, failure and books needing a choice', () async {
+    final a = await device(), b = await device();
+    await add(a, 'Dune');
+    final running = <bool>[];
+    a.sync.status.addListener(() => running.add(a.sync.status.value.running));
+    await a.sync.sync();
+    expect(running, [true, false]);
+    final synced = a.sync.status.value.lastSynced;
+    expect(synced, DateTime.fromMillisecondsSinceEpoch(server.time));
+
+    // A fresh start while offline still knows when it last synced
+    server.time += 1000;
+    server.online = false;
+    final restarted = SyncService(a.library, a.client);
+    await expectLater(restarted.sync(), failsWith('reach'));
+    expect(restarted.status.value.lastSynced, synced);
+    expect(restarted.status.value.error, contains('reach'));
+    expect(restarted.status.value.needsAttention, isFalse);
+    server.online = true;
+
+    await add(b, 'Dune');
+    await b.sync.sync();
+    expect(b.sync.status.value.waiting, 1);
+    expect(b.sync.status.value.needsAttention, isTrue);
+    await b.sync.unlink();
+    expect(b.sync.status.value.needsAttention, isFalse);
+  });
+
+  test('only changes made by the user ask for a sync', () async {
+    final a = await device(), b = await device();
+    await add(a, 'Book');
+    await a.retitle('Book', 'Edited');
+    await a.library.deleteBook((await a.book('Edited')).id!);
+    await add(a, 'Other');
+    expect(a.library.localEdits.value, 4);
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(a.library.localEdits.value, 4);
+    expect(b.library.localEdits.value, 0);
+  });
 }

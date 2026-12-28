@@ -45,6 +45,7 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   void dispose() {
     _changes?.cancel();
+    if (_service != null) _sync.status.removeListener(_onSyncStatus);
     _emailController.dispose();
     _passwordController.dispose();
     _codeController.dispose();
@@ -63,9 +64,14 @@ class _AccountScreenState extends State<AccountScreen> {
         _sync = widget.sync ?? SyncService.shared(service.client);
         _service = service;
       });
+      _sync.status.addListener(_onSyncStatus);
     } catch (e) {
       if (mounted) setState(() => _error = 'Accounts could not be opened.\n$e');
     }
+  }
+
+  void _onSyncStatus() {
+    if (mounted) setState(() {});
   }
 
   void _goTo(_Step step, {String? notice}) {
@@ -151,8 +157,7 @@ class _AccountScreenState extends State<AccountScreen> {
       result = await _sync.sync();
     }
 
-    var waiting = result.duplicates.isNotEmpty;
-    if (waiting && mounted) {
+    if (result.duplicates.isNotEmpty && mounted) {
       final choices = await Navigator.push<Map<DuplicatePair, DuplicateChoice>>(
         context,
         MaterialPageRoute(
@@ -162,22 +167,27 @@ class _AccountScreenState extends State<AccountScreen> {
       if (choices != null) {
         await _sync.resolveDuplicates(choices);
         result = await _sync.sync();
-        waiting = result.duplicates.isNotEmpty;
       }
     }
 
     if (!mounted) return;
-    setState(() {
-      if (result.problems.isNotEmpty) _error = result.problems.join('\n');
-      if (waiting) {
-        _notice =
-            'Some books are waiting for you to choose whether to combine them. '
-            'Press Sync now when you\'re ready.';
-      } else if (result.problems.isEmpty) {
-        _notice = 'Your library is up to date.';
-      }
-    });
+    if (result.problems.isEmpty && result.duplicates.isEmpty) {
+      setState(() => _notice = 'Your library is up to date.');
+    }
   });
+
+  static String _describeTime(DateTime? time) {
+    if (time == null) return 'Not synced yet';
+    final minutes = DateTime.now().difference(time).inMinutes;
+    if (minutes < 1) return 'Last synced just now';
+    if (minutes < 60) {
+      return 'Last synced $minutes minute${minutes == 1 ? '' : 's'} ago';
+    }
+    final minute = time.minute.toString().padLeft(2, '0');
+    final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+    return 'Last synced ${time.month}/${time.day}/${time.year} at '
+        '$hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+  }
 
   Future<bool> _confirmRelink() async {
     final confirmed = await showDialog<bool>(
@@ -281,6 +291,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildSignedIn(String email) {
+    final status = _sync.status.value;
     return JournalCard(
       title: 'Signed In',
       tagColor: const Color(0xFFA9B79E),
@@ -289,8 +300,18 @@ class _AccountScreenState extends State<AccountScreen> {
         children: [
           Text(email, style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          const Text('Signing out keeps the books on this device.'),
-          ..._buildMessages(),
+          Text(
+            status.running ? 'Syncing...' : _describeTime(status.lastSynced),
+          ),
+          if (status.waiting > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '${status.waiting == 1 ? '1 book is' : '${status.waiting} books are'} '
+              'on this device and online. Press Sync now to choose whether to '
+              'combine them.',
+            ),
+          ],
+          ..._buildMessages(syncError: status.error),
           const SizedBox(height: 14),
           ElevatedButton(
             onPressed: _busy ? null : _syncNow,
@@ -300,6 +321,11 @@ class _AccountScreenState extends State<AccountScreen> {
           OutlinedButton(
             onPressed: _busy ? null : () => _run((service) => service.signOut()),
             child: const Text('Sign out'),
+          ),
+          const Text(
+            'Signing out keeps the books on this device.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 8),
           OutlinedButton(
@@ -425,11 +451,11 @@ class _AccountScreenState extends State<AccountScreen> {
   Widget _buildLink(String label, VoidCallback onPressed) =>
       TextButton(onPressed: _busy ? null : onPressed, child: Text(label));
 
-  List<Widget> _buildMessages() => [
-    if (_error != null)
+  List<Widget> _buildMessages({String? syncError}) => [
+    if (_error ?? syncError case final error?)
       Padding(
         padding: const EdgeInsets.only(top: 10),
-        child: Text(_error!, style: const TextStyle(color: Colors.red)),
+        child: Text(error, style: const TextStyle(color: Colors.red)),
       ),
     if (_notice != null)
       Padding(

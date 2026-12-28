@@ -2,11 +2,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
+import 'services/auto_sync.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const PooksBooksApp());
   _startAutoUpdater();
+  AutoSync.instance.start();
 }
 
 // Runs after the app has launched so an updater failure can't block startup

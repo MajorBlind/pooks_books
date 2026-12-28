@@ -15,6 +15,9 @@ import 'support/fake_auth.dart';
 
 // Replaces syncing, which has its own tests
 class _FakeSync implements SyncService {
+  @override
+  final status = ValueNotifier(const SyncStatus());
+
   SyncResult result = const SyncResult();
   bool unlinked = false;
   bool belongsToAnother = false;
@@ -25,6 +28,11 @@ class _FakeSync implements SyncService {
     if (belongsToAnother) {
       throw const AccountError('A different account.', differentAccount: true);
     }
+    status.value = SyncStatus(
+      lastSynced: DateTime.now(),
+      error: result.problems.isEmpty ? null : result.problems.join('\n'),
+      waiting: result.duplicates.length,
+    );
     return result;
   }
 
@@ -270,7 +278,7 @@ void main() {
     expect(find.text('Rating: 4/5 here, 5/5 online'), findsOneWidget);
     await tap(tester, 'Decide later');
     expect(sync.choices, isNull);
-    expect(find.textContaining('waiting for you'), findsOneWidget);
+    expect(find.textContaining('2 books are on this device'), findsOneWidget);
 
     await tap(tester, 'Sync now');
     await tap(tester, 'Combine, using the online details');
@@ -297,5 +305,27 @@ void main() {
     await tap(tester, 'Add to this account');
     expect(sync.belongsToAnother, isFalse);
     expect(find.text('Your library is up to date.'), findsOneWidget);
+  });
+
+  testWidgets('shows sync progress, time and errors', (tester) async {
+    await signIn(tester);
+    expect(find.text('Not synced yet'), findsOneWidget);
+
+    sync.status.value = const SyncStatus(running: true);
+    await tester.pump();
+    expect(find.text('Syncing...'), findsOneWidget);
+
+    sync.status.value = SyncStatus(
+      lastSynced: DateTime.now().subtract(const Duration(minutes: 5)),
+      error: 'No connection.',
+    );
+    await tester.pump();
+    expect(find.text('Last synced 5 minutes ago'), findsOneWidget);
+    expect(find.text('No connection.'), findsOneWidget);
+
+    sync.status.value = SyncStatus(lastSynced: DateTime(2026, 1, 2, 0, 5));
+    await tester.pump();
+    expect(find.text('Last synced 1/2/2026 at 12:05 AM'), findsOneWidget);
+    expect(find.text('No connection.'), findsNothing);
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/auto_sync.dart';
 import 'account_screen.dart';
 import 'book_list_screen.dart';
 import 'goals_screen.dart';
@@ -16,7 +17,13 @@ class HomeScreen extends StatelessWidget{
           title: const Text('Pooks\' Books <3'),
           actions: [
             IconButton(
-              icon: const Icon(Icons.account_circle_outlined),
+              // A dot appears when syncing needs the user
+              icon: ValueListenableBuilder(
+                valueListenable: AutoSync.instance.needsAttention,
+                builder: (context, needsAttention, child) =>
+                    Badge(isLabelVisible: needsAttention, child: child),
+                child: const Icon(Icons.account_circle_outlined),
+              ),
               tooltip: 'Account',
               onPressed: () => Navigator.push(
                 context,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../database/database_helper.dart';
@@ -29,7 +30,27 @@ class SyncResult {
   });
 }
 
+class SyncStatus {
+  final bool running;
+  final DateTime? lastSynced;
+  final String? error;
+  // How many books are waiting for the user to choose whether to combine them
+  final int waiting;
+  // True when syncing can't finish without the user
+  final bool needsAttention;
+
+  const SyncStatus({
+    this.running = false,
+    this.lastSynced,
+    this.error,
+    this.waiting = 0,
+    this.needsAttention = false,
+  });
+}
+
 class SyncService {
+  final ValueNotifier<SyncStatus> status = ValueNotifier(const SyncStatus());
+
   final DatabaseHelper _library;
   final SupabaseClient _client;
   Future<SyncResult>? _running;
@@ -43,10 +64,59 @@ class SyncService {
 
   // Only one sync runs at a time; asking again joins the one in progress
   Future<SyncResult> sync() =>
-      _running ??= _sync().whenComplete(() => _running = null);
+      _running ??= _syncAndReport().whenComplete(() => _running = null);
+
+  Future<SyncResult> _syncAndReport() async {
+    final before = status.value;
+    status.value = SyncStatus(
+      running: true,
+      lastSynced: before.lastSynced,
+      error: before.error,
+      waiting: before.waiting,
+      needsAttention: before.needsAttention,
+    );
+    try {
+      final result = await _sync();
+      status.value = SyncStatus(
+        lastSynced: await _library.markSynced(),
+        error: result.problems.isEmpty ? null : result.problems.join('\n'),
+        waiting: result.duplicates.length,
+        needsAttention:
+            result.problems.isNotEmpty || result.duplicates.isNotEmpty,
+      );
+      return result;
+    } catch (e) {
+      final error = e is AccountError
+          ? e
+          : AccountError('Something went wrong: $e');
+      status.value = SyncStatus(
+        lastSynced: await _lastSynced(),
+        error: error.message,
+        waiting: before.waiting,
+        needsAttention: before.waiting > 0 || error.differentAccount,
+      );
+      throw error;
+    }
+  }
+
+  // Read from the library, so it's known even when starting offline
+  Future<DateTime?> _lastSynced() async {
+    try {
+      return (await _library.syncState()).lastSynced;
+    } catch (_) {
+      return null;
+    }
+  }
 
   // Forgets which account this library belongs to. Books are kept.
-  Future<void> unlink() => _library.linkTo(null);
+  Future<void> unlink() async {
+    // A sync still finishing could otherwise link it again
+    try {
+      await _running;
+    } catch (_) {}
+    await _library.linkTo(null);
+    status.value = const SyncStatus();
+  }
 
   // Moves this library to the signed-in account. The old account keeps its
   // online books.

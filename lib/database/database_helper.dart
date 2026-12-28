@@ -29,6 +29,8 @@ class DatabaseHelper {
 
   // Goes up when sync changes the library, so open screens can reload
   final ValueNotifier<int> revision = ValueNotifier(0);
+  // Goes up when the user adds, edits or deletes a book, so it can be synced
+  final ValueNotifier<int> localEdits = ValueNotifier(0);
 
   DatabaseHelper._init() : _folder = null, _now = _systemTime;
 
@@ -150,13 +152,14 @@ class DatabaseHelper {
         }
         await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS books_uuid ON books(uuid)');
 
-        // One row: the account this library belongs to, and how far through
-        // the server's changes it has read
+        // One row: the account this library belongs to, how far through the
+        // server's changes it has read, and when it last finished syncing
         await db.execute('''
         CREATE TABLE IF NOT EXISTS sync_state(
             id INTEGER PRIMARY KEY CHECK (id = 1),
             userId TEXT,
-            pulledTo TEXT
+            pulledTo TEXT,
+            lastSynced INTEGER
             )
         ''');
         await db.execute('INSERT OR IGNORE INTO sync_state(id) VALUES (1)');
@@ -210,6 +213,7 @@ class DatabaseHelper {
           'uuid': const Uuid().v4(),
           'updatedAt': _now(),
         });
+        localEdits.value++;
         return book.toMap()['id'] == null
             ? Book.fromMap({...book.toMap(), 'id': id})
             : book;
@@ -225,7 +229,7 @@ class DatabaseHelper {
     // Takes book object to overwrite matching database row with new values
     Future<int> updateBook(Book book) async{
       final db = await database;
-      return db.transaction((txn) async => txn.update(
+      final count = await db.transaction((txn) async => txn.update(
         'books',
         {
           ...book.toMap(),
@@ -237,6 +241,8 @@ class DatabaseHelper {
         where: 'id = ?',
         whereArgs: [book.id],
       ));
+      localEdits.value++;
+      return count;
     }
 
     // Erases the book's contents but keeps an empty, hidden row, so other
@@ -244,7 +250,7 @@ class DatabaseHelper {
     Future<int> deleteBook(int id) async{
       final db = await database;
       final erased = Book(id: id, title: '', author: '').toMap();
-      return db.transaction((txn) async {
+      final count = await db.transaction((txn) async {
         final time = await _nextEditTime(txn, id);
         return txn.update(
           'books',
@@ -253,16 +259,30 @@ class DatabaseHelper {
           whereArgs: [id],
         );
       });
+      localEdits.value++;
+      return count;
     }
 
     // ---- Used by SyncService ----
 
-    Future<({String? userId, String? pulledTo})> syncState() async{
+    Future<({String? userId, String? pulledTo, DateTime? lastSynced})>
+    syncState() async{
       final row = (await (await database).query('sync_state')).single;
       return (
         userId: row['userId'] as String?,
         pulledTo: row['pulledTo'] as String?,
+        lastSynced: switch (row['lastSynced']) {
+          final int time => DateTime.fromMillisecondsSinceEpoch(time),
+          _ => null,
+        },
       );
+    }
+
+    // Records that a sync finished and returns the time it did
+    Future<DateTime> markSynced() async{
+      final now = _now();
+      await (await database).update('sync_state', {'lastSynced': now});
+      return DateTime.fromMillisecondsSinceEpoch(now);
     }
 
     // Ties this library to an account, or to none. Every book counts as unsent
@@ -270,7 +290,11 @@ class DatabaseHelper {
     Future<void> linkTo(String? userId) async{
       final db = await database;
       await db.transaction((txn) async {
-        await txn.update('sync_state', {'userId': userId, 'pulledTo': null});
+        await txn.update('sync_state', {
+          'userId': userId,
+          'pulledTo': null,
+          'lastSynced': null,
+        });
         await txn.update('books', {
           'syncedAt': null,
           'checkDuplicate': userId == null ? null : 1,
