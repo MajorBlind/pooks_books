@@ -3,11 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
 import 'services/auto_sync.dart';
+import 'services/palette_setting.dart';
 import 'theme.dart';
+import 'widgets/app_logo.dart';
+import 'widgets/exit_guard.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // First, so the app doesn't open in one color and change to another
+  await PaletteSetting.app.load();
+  await PaletteSetting.logo.load();
   runApp(const PooksBooksApp());
+  matchDockIconToLogo();
   _startAutoUpdater();
   AutoSync.instance.start();
 }
@@ -32,10 +39,14 @@ class PooksBooksApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: "Pooks' Books",
-      theme: buildTheme(),
-      home: const HomeScreen(),
+    return ValueListenableBuilder(
+      valueListenable: PaletteSetting.app.current,
+      builder: (context, palette, home) => MaterialApp(
+        title: "Pooks' Books",
+        theme: buildTheme(palette),
+        home: home,
+      ),
+      child: const ExitGuard(child: HomeScreen()),
     );
   }
 }

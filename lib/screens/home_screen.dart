@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/auto_sync.dart';
 import '../services/sync_service.dart';
 import '../theme.dart';
+import '../widgets/app_logo.dart';
+import '../widgets/color_swatches.dart';
 import 'account_screen.dart';
 import 'book_list_screen.dart';
 import 'goals_screen.dart';
@@ -60,9 +62,12 @@ class _HomeScreenState extends State<HomeScreen> {
       return Scaffold(
         body: SafeArea(child: content),
         bottomNavigationBar: NavigationBar(
-          backgroundColor: AppColors.petal,
-          selectedIndex: _selected,
-          onDestinationSelected: _select,
+          backgroundColor: context.colors.soft,
+          // Colors opens a box instead of a page
+          selectedIndex: _selected == _account ? 3 : _selected,
+          onDestinationSelected: (index) => index == 2
+              ? showPalettePicker(context)
+              : _select(index == 3 ? _account : index),
           destinations: [
             const NavigationDestination(
               icon: Icon(Icons.auto_stories_outlined),
@@ -71,6 +76,10 @@ class _HomeScreenState extends State<HomeScreen> {
             const NavigationDestination(
               icon: Icon(Icons.bar_chart_rounded),
               label: 'Progress',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.palette_outlined),
+              label: 'Colors',
             ),
             NavigationDestination(icon: _buildAccountIcon(), label: 'Account'),
           ],
@@ -83,20 +92,14 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Container(
             width: 232,
-            color: AppColors.petal,
+            color: context.colors.soft,
             padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    Image.asset(
-                      'assets/icon/app_icon_1024.png',
-                      width: 52,
-                      cacheWidth: 156,
-                      filterQuality: FilterQuality.medium,
-                      excludeFromSemantics: true,
-                    ),
+                    const AppLogo(size: 52),
                     const SizedBox(width: 8),
                     Expanded(child: Text("Pooks' Books", style: heading(22))),
                   ],
@@ -114,6 +117,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   const Text('Progress'),
                 ),
                 const Spacer(),
+                _buildMenuItem(
+                  null,
+                  const Icon(Icons.palette_outlined),
+                  const Text('Colors'),
+                  onTap: () => showPalettePicker(context),
+                ),
+                const SizedBox(height: 8),
                 _buildMenuItem(
                   _account,
                   _buildAccountIcon(),
@@ -159,17 +169,23 @@ class _HomeScreenState extends State<HomeScreen> {
     child: const Icon(Icons.account_circle_outlined),
   );
 
-  Widget _buildMenuItem(int index, Widget icon, Widget label) {
+  // Shows a page, unless it's given something else to do
+  Widget _buildMenuItem(
+    int? index,
+    Widget icon,
+    Widget label, {
+    VoidCallback? onTap,
+  }) {
     final selected = index == _selected;
-    final color = selected ? Colors.white : AppColors.ink;
+    final color = selected ? Colors.white : context.colors.ink;
     return Semantics(
       selected: selected,
       child: Material(
-        color: selected ? AppColors.rose : Colors.transparent,
+        color: selected ? context.colors.accent : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _select(index),
+          onTap: onTap ?? () => _select(index!),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: IconTheme.merge(

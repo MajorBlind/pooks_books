@@ -6,9 +6,13 @@ import 'package:flutter/material.dart';
 import '../database/database_helper.dart';
 import '../dates.dart';
 import '../models/book.dart';
+import '../models/cover_color.dart';
 import '../services/book_cover_service.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/book_shelf.dart';
+import '../widgets/color_swatches.dart';
+import '../widgets/exit_guard.dart';
 
 class AddBookScreen extends StatefulWidget{
   final Book? bookToEdit;
@@ -42,6 +46,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
   bool? _wouldRecommend;
 
   String? _coverPath;
+  CoverColor? _coverColor;
   bool _isFetchingCover = false;
   bool _isSaving = false;
   // What the form held when it opened, to tell if anything has changed
@@ -72,11 +77,19 @@ class _AddBookScreenState extends State<AddBookScreen>{
       _characters.addAll(book.characters);
       _wouldRecommend = book.wouldRecommend;
       _coverPath = book.coverPath;
+      _coverColor = book.coverColor;
     }
     _original = _contents;
     _look = BookLook.of(_previewBook);
     _titleController.addListener(_updatePreview);
     _authorController.addListener(_updatePreview);
+    ExitGuard.forms.add(_unsavedBook);
+  }
+
+  String? _unsavedBook() {
+    if (_contents == _original) return null;
+    final title = _titleController.text.trim();
+    return title.isEmpty ? 'an untitled book' : '"$title"';
   }
 
   Book get _formBook {
@@ -98,6 +111,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
       characters: _characters,
       wouldRecommend: _wouldRecommend,
       coverPath: _coverPath,
+      coverColor: _coverColor,
     );
   }
 
@@ -113,7 +127,11 @@ class _AddBookScreenState extends State<AddBookScreen>{
     return Book(
       title: title.isEmpty ? 'Your next book' : title,
       author: _authorController.text.trim(),
+      // The spine shows the rating of a book that's been read
+      status: _status,
+      rating: _rating == 0 ? null : _rating.toDouble(),
       coverPath: _coverPath,
+      coverColor: _coverColor,
     );
   }
 
@@ -127,6 +145,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
 
   @override
   void dispose(){
+    ExitGuard.forms.remove(_unsavedBook);
     _lookTimer?.cancel();
     _titleController.dispose();
     _authorController.dispose();
@@ -198,7 +217,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                 children: [
                   SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(40, 24, 32, 32),
-                    child: _buildPreview(width: 208),
+                    child: _buildPreview(width: 176),
                   ),
                   Expanded(
                     child: SingleChildScrollView(
@@ -215,10 +234,33 @@ class _AddBookScreenState extends State<AddBookScreen>{
     );
   }
 
+  // The spine and the cover, as they'll be on the shelf
   Widget _buildPreview({required double width}) {
+    final height = width * 1.5;
     return Column(
       children: [
-        BookCover(_previewBook, width: width, look: _look),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // As wide as the thickest book, so the form stays put when a new
+            // title changes the thickness
+            SizedBox(
+              width: height * 0.29,
+              height: height,
+              child: FittedBox(
+                child: SizedBox(
+                  width: _look.thickness,
+                  height: _look.height,
+                  child: ExcludeSemantics(
+                    child: BookSpine(book: _previewBook, look: _look),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            BookCover(_previewBook, width: width, look: _look),
+          ],
+        ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: _isFetchingCover ? null : _fetchCover,
@@ -231,7 +273,49 @@ class _AddBookScreenState extends State<AddBookScreen>{
               : const Icon(Icons.image_search),
           label: Text(_isFetchingCover ? 'Searching...' : 'Find Cover'),
         ),
+        const SizedBox(height: 24),
+        _buildCoverColors(),
       ],
+    );
+  }
+
+  Widget _buildCoverColors() {
+    void choose(CoverColor? color) => setState(() {
+      _coverColor = color;
+      _look = BookLook.of(_previewBook);
+    });
+
+    return SizedBox(
+      width: 208,
+      child: Column(
+        children: [
+          Text(_coverPath == null ? 'Cover color' : 'Spine color', style: heading(19)),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              ColorChoice(
+                name: 'Automatic',
+                color: Colors.white,
+                iconColor: context.colors.ink,
+                icon: Icons.auto_awesome,
+                selected: _coverColor == null,
+                onTap: () => choose(null),
+              ),
+              for (final color in CoverColor.values)
+                ColorChoice(
+                  name: color.label,
+                  color: color.background,
+                  iconColor: color.text,
+                  selected: _coverColor == color,
+                  onTap: () => choose(color),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -268,12 +352,20 @@ class _AddBookScreenState extends State<AddBookScreen>{
             children: [
               Expanded(
                 child: _buildDateField(
-                  'Started', _startDate, () => _pickDate(isStart: true)),
+                  'Started',
+                  _startDate,
+                  onTap: () => _pickDate(isStart: true),
+                  onClear: () => setState(() => _startDate = null),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _buildDateField(
-                  'Finished', _finishDate, () => _pickDate(isStart: false)),
+                  'Finished',
+                  _finishDate,
+                  onTap: () => _pickDate(isStart: false),
+                  onClear: () => setState(() => _finishDate = null),
+                ),
               ),
             ],
           ),
@@ -286,7 +378,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                 _buildIconRow(
                   label: 'Rating',
                   icon: Icons.favorite,
-                  color: AppColors.rose,
+                  color: context.colors.accent,
                   value: _rating,
                   onChanged: (v) => setState(() => _rating = v),
                 ),
@@ -394,11 +486,11 @@ class _AddBookScreenState extends State<AddBookScreen>{
     );
   }
 
-  static const _chipText = TextStyle(
+  TextStyle get _chipText => TextStyle(
     fontFamily: 'Nunito',
     fontWeight: FontWeight.w700,
     fontSize: 15,
-    color: AppColors.ink,
+    color: context.colors.ink,
   );
 
   InputDecoration _field({String? label, String? hint}) {
@@ -409,11 +501,11 @@ class _AddBookScreenState extends State<AddBookScreen>{
     return InputDecoration(
       labelText: label,
       hintText: hint,
-      hintStyle: const TextStyle(color: AppColors.muted),
+      hintStyle: TextStyle(color: context.colors.muted),
       filled: true,
-      fillColor: AppColors.blush,
-      enabledBorder: border(AppColors.line),
-      focusedBorder: border(AppColors.rose),
+      fillColor: context.colors.page,
+      enabledBorder: border(context.colors.line),
+      focusedBorder: border(context.colors.accent),
     );
   }
 
@@ -424,7 +516,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppColors.line, width: 2),
+        border: Border.all(color: context.colors.line, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,11 +552,11 @@ class _AddBookScreenState extends State<AddBookScreen>{
       labelStyle: _chipText,
       selected: selected,
       backgroundColor: Colors.white,
-      selectedColor: AppColors.petal,
-      checkmarkColor: AppColors.rose,
+      selectedColor: context.colors.soft,
+      checkmarkColor: context.colors.accent,
       shape: const StadiumBorder(),
       side: BorderSide(
-        color: selected ? AppColors.rose : AppColors.line,
+        color: selected ? context.colors.accent : context.colors.line,
         width: 2,
       ),
       onSelected: (_) => onTap(),
@@ -542,12 +634,25 @@ class _AddBookScreenState extends State<AddBookScreen>{
     }
   }
 
-  Widget _buildDateField(String label, DateTime? date, VoidCallback onTap){
+  Widget _buildDateField(
+    String label,
+    DateTime? date, {
+    required VoidCallback onTap,
+    required VoidCallback onClear,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: InputDecorator(
-        decoration: _field(label: label),
+        decoration: _field(label: label).copyWith(
+          suffixIcon: date == null
+              ? null
+              : IconButton(
+                  tooltip: 'Clear ${label.toLowerCase()} date',
+                  icon: const Icon(Icons.close),
+                  onPressed: onClear,
+                ),
+        ),
         child: Text(date == null ? 'Not set' : friendlyDate(date)),
       ),
     );
@@ -661,7 +766,8 @@ class _AddBookScreenState extends State<AddBookScreen>{
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        content: Text('This will permanently remove ${_titleController.text} from your journal.'),
+        title: const Text('Delete this book?'),
+        content: Text('This removes ${widget.bookToEdit!.title} and everything you wrote about it.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -676,11 +782,35 @@ class _AddBookScreenState extends State<AddBookScreen>{
       ),
     );
 
-    if(confirmed == true){
-      await _library.deleteBook(widget.bookToEdit!.id!);
-      if(mounted){
-        Navigator.pop(context);
-      }
+    if(confirmed != true || !mounted) return;
+    // Undo has to work after this page is gone
+    final messenger = ScaffoldMessenger.of(context);
+    final library = _library;
+    final deleted = await library.deleteBook(widget.bookToEdit!.id!);
+    if(mounted){
+      Navigator.pop(context);
     }
+    if(deleted == null) return;
+
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Deleted ${deleted.title}'),
+        duration: const Duration(seconds: 10),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            try {
+              await library.updateBook(deleted);
+            } catch (e) {
+              messenger.showSnackBar(
+                SnackBar(content: Text('Could not bring the book back: $e')),
+              );
+            }
+          },
+        ),
+      ),
+    );
   }
 }

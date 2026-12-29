@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'cover_color.dart';
+
 enum ReadingStatus {wantToRead, reading, read}
 
 class Book{
@@ -15,6 +17,8 @@ class Book{
   final String? notes;
   final String? summary;
   final String? coverPath;
+  // Null means a color is picked from the title and author
+  final CoverColor? coverColor;
   final List<String> characters;
   final List<String> feelings;
   final bool? wouldRecommend;
@@ -33,6 +37,7 @@ class Book{
     this.notes,
     this.summary,
     this.coverPath,
+    this.coverColor,
     this.characters = const[],
     this.feelings = const[],
     this.wouldRecommend,
@@ -52,7 +57,9 @@ class Book{
       'spiceRating': spiceRating,
       'notes': notes,
       'summary': summary,
-      'coverPath': coverPath,
+      'coverPath': coverColor == null
+        ? coverPath
+        : '${coverPath ?? ''}$_colorMark${coverColor!.name}',
       'characters': jsonEncode(characters),
       'feelings': jsonEncode(feelings),
       'wouldRecommend': wouldRecommend == null ? null: (wouldRecommend! ? 1 : 0),
@@ -60,7 +67,15 @@ class Book{
     };
   }
 
+  // The chosen color is saved at the end of the cover's address, in the part
+  // after # that is never sent to websites. This way it syncs without changing
+  // the online database, and older versions of the app still show the cover.
+  static const _colorMark = '#pooks-color=';
+
   factory Book.fromMap(Map<String, dynamic> map){
+    final saved = (map['coverPath'] as String?)?.split(_colorMark);
+    final path = saved?.first;
+    final color = saved != null && saved.length > 1 ? saved.last : null;
     return Book(
       id: map['id'] as int?,
       title: map['title'] as String,
@@ -77,7 +92,8 @@ class Book{
       spiceRating: map['spiceRating'] as int?,
       notes: map['notes'] as String?,
       summary: map['summary'] as String?,
-      coverPath: map['coverPath'] as String?,
+      coverPath: path == null || path.isEmpty ? null : path,
+      coverColor: CoverColor.values.asNameMap()[color],
       characters: map['characters'] != null
         ? List<String>.from(jsonDecode(map['characters'] as String))
         : [],

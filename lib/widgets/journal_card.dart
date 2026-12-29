@@ -22,7 +22,7 @@ class JournalCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.line, width: 2),
+        border: Border.all(color: context.colors.line, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

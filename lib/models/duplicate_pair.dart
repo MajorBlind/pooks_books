@@ -67,6 +67,7 @@ class DuplicatePair {
       summary: _join(first.summary, second.summary),
       quote: _join(first.quote, second.quote),
       coverPath: _filled(first.coverPath) ?? second.coverPath,
+      coverColor: first.coverColor ?? second.coverColor,
       characters: {...first.characters, ...second.characters}.toList(),
       feelings: {...first.feelings, ...second.feelings}.toList(),
       wouldRecommend: first.wouldRecommend ?? second.wouldRecommend,

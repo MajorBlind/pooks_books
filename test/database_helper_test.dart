@@ -263,7 +263,8 @@ void main() {
     final helper = await openHelper();
     final uuid = (await rows(helper)).first['uuid'];
 
-    expect(await helper.deleteBook(1), 1);
+    expect((await helper.deleteBook(1))?.title, _fullBook.title);
+    expect(await helper.deleteBook(1), isNull);
 
     expect((await helper.getAllBooks()).map((b) => b.id), [5]);
     final row = (await rows(helper)).first;

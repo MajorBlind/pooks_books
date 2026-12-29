@@ -246,21 +246,29 @@ class DatabaseHelper {
     }
 
     // Erases the book's contents but keeps an empty, hidden row, so other
-    // devices can learn that it was deleted
-    Future<int> deleteBook(int id) async{
+    // devices can learn that it was deleted. Returns the book as it was, which
+    // updateBook can bring back, or null if it was already gone.
+    Future<Book?> deleteBook(int id) async{
       final db = await database;
       final erased = Book(id: id, title: '', author: '').toMap();
-      final count = await db.transaction((txn) async {
-        final time = await _nextEditTime(txn, id);
-        return txn.update(
+      final deleted = await db.transaction((txn) async {
+        final rows = await txn.query(
           'books',
-          {...erased, 'updatedAt': time, 'deletedAt': time},
           where: 'id = ? AND deletedAt IS NULL',
           whereArgs: [id],
         );
+        if (rows.isEmpty) return null;
+        final time = await _nextEditTime(txn, id);
+        await txn.update(
+          'books',
+          {...erased, 'updatedAt': time, 'deletedAt': time},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        return Book.fromMap(rows.single);
       });
       localEdits.value++;
-      return count;
+      return deleted;
     }
 
     // ---- Used by SyncService ----

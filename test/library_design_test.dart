@@ -212,6 +212,90 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a deleted book can be brought back whole', (tester) async {
+      await show(tester, () => BookListScreen(library: library), [
+        book('Emma', ReadingStatus.reading, rating: 4, notes: 'Badly done!'),
+      ]);
+      tester.view.physicalSize = const Size(1100, 3000);
+      await tester.tap(find.text('Open journal'));
+      await _settle(tester);
+      await tester.tap(find.text('Edit'));
+      await _settle(tester);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await _settle(tester);
+      expect(find.textContaining('shelves are empty'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await _settle(tester);
+      expect(find.text('Open journal'), findsOneWidget);
+      final books = await tester.runAsync(library.getAllBooks);
+      expect(books!.single.toMap(), {
+        ...book('Emma', ReadingStatus.reading, rating: 4, notes: 'Badly done!').toMap(),
+        'id': 1,
+      });
+    });
+
+    testWidgets('the offer to undo goes away by itself', (tester) async {
+      await show(tester, () => BookListScreen(library: library), [
+        book('Emma', ReadingStatus.reading),
+      ]);
+      tester.view.physicalSize = const Size(1100, 3000);
+      await tester.tap(find.text('Open journal'));
+      await _settle(tester);
+      await tester.tap(find.text('Edit'));
+      await _settle(tester);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await _settle(tester);
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+    });
+
+    testWidgets('a book is started and finished from its journal', (tester) async {
+      final started = DateTime(2025, 3, 4);
+      final saved = Book(
+        id: 1,
+        title: 'Emma',
+        author: 'Jane Austen',
+        notes: 'Hm',
+        finishDate: started,
+      );
+      await show(tester, () => BookScreen(book: saved, library: library), [saved]);
+      Future<Book> stored() async =>
+          (await tester.runAsync(library.getAllBooks))!.single;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      await tester.tap(find.text('Start reading'));
+      // Until the button changes, without letting the clock run on
+      for (var i = 0; i < 50 && find.text('Start reading').evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      // The second half of a double click does nothing
+      await tester.tap(find.text('Finished').first);
+      await _settle(tester);
+      var emma = await stored();
+      expect(emma.status, ReadingStatus.reading);
+      expect(emma.startDate, today);
+      expect(emma.notes, 'Hm');
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Finished').first);
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      emma = await stored();
+      expect(emma.status, ReadingStatus.read);
+      // A date that was already there is kept
+      expect(emma.finishDate, started);
+      expect(find.byType(ElevatedButton), findsNothing);
+    });
+
     testWidgets('progress shows five-heart favorites and updates after an edit', (tester) async {
       await show(tester, () => GoalsScreen(library: library), [
         book('Emma', ReadingStatus.read, rating: 5),

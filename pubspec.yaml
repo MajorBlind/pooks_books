@@ -75,7 +75,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/icon/app_icon_1024.png
     # The fonts' licences have to be included with the app
     - assets/fonts/Fredoka-OFL.txt
     - assets/fonts/Nunito-OFL.txt

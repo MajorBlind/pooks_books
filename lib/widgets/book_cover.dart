@@ -3,9 +3,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../models/book.dart';
+import '../models/cover_color.dart';
 
 // The colours, picture and size a book always has on the shelf. They come from
-// its title and author, so they're the same on every device.
+// its title and author, so they're the same on every device. The user can choose
+// other colours.
 class BookLook {
   final Color background;
   final Color text;
@@ -18,26 +20,14 @@ class BookLook {
   double get coverWidth => height * 2 / 3;
 
   BookLook._(
-    (Color, Color, Color, Color) colors,
+    CoverColor colors,
     this.picture,
     this.thickness,
     this.height,
-  ) : background = colors.$1,
-      text = colors.$2,
-      shapes = colors.$3,
-      accent = colors.$4;
-
-  static const _palettes = [
-    (Color(0xFFA9B79E), Color(0xFF2F3B29), Color(0xFFFFF8EE), Color(0xFF5E7152)),
-    (Color(0xFF7E2640), Color(0xFFFFF8EE), Color(0xFFF48FB1), Color(0xFFD9A86C)),
-    (Color(0xFFD9A86C), Color(0xFF3A1F29), Color(0xFFFFF8EE), Color(0xFF8E2F48)),
-    (Color(0xFF33405C), Color(0xFFFFF8EE), Color(0xFFF4E6D3), Color(0xFFD9A86C)),
-    (Color(0xFFD7CBE0), Color(0xFF3A2A4A), Color(0xFF7F6A97), Color(0xFF4C3A63)),
-    (Color(0xFFF4B6A2), Color(0xFF4A1F1A), Color(0xFFFFF8EE), Color(0xFF5E7152)),
-    (Color(0xFF4F6B66), Color(0xFFFFF8EE), Color(0xFFC6D8C4), Color(0xFF27403C)),
-    (Color(0xFFF4E6D3), Color(0xFF3A1F29), Color(0xFF5E7152), Color(0xFFB43F5B)),
-    (Color(0xFF9DBFCB), Color(0xFF1E3640), Color(0xFFFFF8EE), Color(0xFF33667A)),
-  ];
+  ) : background = colors.background,
+      text = colors.text,
+      shapes = colors.shapes,
+      accent = colors.accent;
 
   factory BookLook.of(Book book) {
     var hash = 7;
@@ -45,7 +35,8 @@ class BookLook {
       hash = (hash * 31 + unit) % 1000003;
     }
     return BookLook._(
-      _palettes[hash % _palettes.length],
+      book.coverColor ??
+          CoverColor.automatic[hash % CoverColor.automatic.length],
       hash ~/ 9 % 4,
       40.0 + hash ~/ 36 % 4 * 4,
       180.0 + hash ~/ 144 % 4 * 9,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:pooks_rev/models/book.dart';
 import 'package:pooks_rev/screens/add_book_screen.dart';
 import 'package:pooks_rev/theme.dart';
 import 'package:pooks_rev/widgets/book_cover.dart';
+import 'package:pooks_rev/widgets/exit_guard.dart';
 
 final _book = Book(
   id: 1,
@@ -26,7 +28,7 @@ Finder get _cover => find.byWidgetPredicate(
 
 int _filledHearts(WidgetTester tester) => tester
     .widgetList<Icon>(find.byIcon(Icons.favorite))
-    .where((icon) => icon.color == AppColors.rose)
+    .where((icon) => icon.color == AppPalette.rose.colors.accent)
     .length;
 
 // Tall window so the whole form is visible without scrolling
@@ -202,5 +204,53 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
     });
+  });
+
+  testWidgets('a date can be cleared', (tester) async {
+    _useTallWindow(tester);
+    final book = Book(
+      id: 1,
+      title: 'Dune',
+      author: 'Frank Herbert',
+      startDate: DateTime(2025, 1, 2),
+      finishDate: DateTime(2025, 2, 3),
+    );
+    await tester.pumpWidget(MaterialApp(home: AddBookScreen(bookToEdit: book)));
+    await tester.tap(find.byTooltip('Clear finished date'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.text('Not set'), findsOneWidget);
+    expect(find.text('January 2, 2025'), findsOneWidget);
+    expect(find.byTooltip('Clear finished date'), findsNothing);
+  });
+
+  testWidgets('quitting asks only when something is unsaved', (tester) async {
+    _useTallWindow(tester);
+    Future<AppExitResponse> quit() => tester.binding.handleRequestAppExit();
+    await tester.pumpWidget(
+      MaterialApp(home: ExitGuard(child: AddBookScreen(bookToEdit: _book))),
+    );
+    expect(await quit(), AppExitResponse.exit);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Emma');
+    var answer = quit();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('"Emma"'), findsOneWidget);
+    // Asking to quit again doesn't stack a second question
+    expect(await quit(), AppExitResponse.cancel);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(await answer, AppExitResponse.cancel);
+    expect(find.text('Emma'), findsWidgets);
+
+    answer = quit();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quit'));
+    await tester.pumpAndSettle();
+    expect(await answer, AppExitResponse.exit);
+
+    // A closed form is forgotten
+    await tester.pumpWidget(const MaterialApp(home: ExitGuard(child: SizedBox())));
+    expect(await quit(), AppExitResponse.exit);
   });
 }

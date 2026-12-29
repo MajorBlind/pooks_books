@@ -128,7 +128,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: AppColors.pink,
+        color: context.colors.bright,
         borderRadius: BorderRadius.circular(28),
       ),
       child: Row(
@@ -145,8 +145,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     centerSpaceRadius: 64,
                     startDegreeOffset: -90,
                     sections: [
-                      _slice(read, AppColors.rose),
-                      _slice(total - read, AppColors.blush),
+                      _slice(read, context.colors.accent),
+                      _slice(total - read, context.colors.page),
                     ],
                   ),
                 ),
@@ -192,7 +192,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(28),
-      border: Border.all(color: AppColors.line, width: 2),
+      border: Border.all(color: context.colors.line, width: 2),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,13 +238,13 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           padding: const EdgeInsets.only(top: 6),
                           child: _buildCoverButton(book, 60),
                         ),
-                      Container(height: 10, color: AppColors.pink),
+                      Container(height: 10, color: context.colors.bright),
                       const SizedBox(height: 6),
                       Text(
                         shortMonth(month.month),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.muted,
+                          color: context.colors.muted,
                         ),
                       ),
                     ],
@@ -331,7 +331,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                             child: Container(
                               height: 18,
                               decoration: BoxDecoration(
-                                color: AppColors.pink,
+                                color: context.colors.bright,
                                 borderRadius: BorderRadius.circular(9),
                               ),
                             ),

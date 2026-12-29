@@ -35,6 +35,7 @@ class BookScreen extends StatefulWidget {
 
 class _BookScreenState extends State<BookScreen> {
   late Book _book = widget.book;
+  bool _isUpdating = false;
 
   @override
   void initState() {
@@ -77,6 +78,34 @@ class _BookScreenState extends State<BookScreen> {
     if (mounted) await _reload();
   }
 
+  // Moves the book along and fills in today's date, keeping any date already set
+  Future<void> _moveTo(ReadingStatus status) async {
+    setState(() => _isUpdating = true);
+    final now = DateTime.now();
+    final date = status == ReadingStatus.reading ? 'startDate' : 'finishDate';
+    final book = _book.toMap();
+    try {
+      await widget.library.updateBook(
+        Book.fromMap({
+          ...book,
+          'status': status.name,
+          date: book[date] ?? DateTime(now.year, now.month, now.day).toIso8601String(),
+        }),
+      );
+      // "Finished" takes the place of "Start reading", so a double click
+      // would otherwise press both
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update the book: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -108,7 +137,7 @@ class _BookScreenState extends State<BookScreen> {
               ),
               foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: AppColors.line, width: 2),
+                border: Border.all(color: context.colors.line, width: 2),
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -164,6 +193,10 @@ class _BookScreenState extends State<BookScreen> {
             child: BookCover(_book, width: 208),
           ),
           const SizedBox(height: 24),
+          if (_book.status != ReadingStatus.read) ...[
+            _buildNextStep(),
+            const SizedBox(height: 24),
+          ],
           _buildFact('Status', Text(status, style: _factStyle)),
           if (_book.series case final series? when series.isNotEmpty)
             _buildFact('Series', Text(series, style: _factStyle)),
@@ -185,17 +218,28 @@ class _BookScreenState extends State<BookScreen> {
     );
   }
 
+  Widget _buildNextStep() {
+    final (label, icon, next) = _book.status == ReadingStatus.wantToRead
+        ? ('Start reading', Icons.menu_book, ReadingStatus.reading)
+        : ('Finished', Icons.check, ReadingStatus.read);
+    return ElevatedButton.icon(
+      onPressed: _isUpdating ? null : () => _moveTo(next),
+      icon: Icon(icon),
+      label: Text(label),
+    );
+  }
+
   static const _factStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 16);
 
   Widget _buildFact(String label, Widget value) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.line, width: 2)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.colors.line, width: 2)),
       ),
       child: Row(
         children: [
-          Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 16)),
+          Text(label, style: TextStyle(color: context.colors.muted, fontSize: 16)),
           const SizedBox(width: 12),
           Expanded(
             child: Align(alignment: Alignment.centerRight, child: value),
@@ -213,7 +257,7 @@ class _BookScreenState extends State<BookScreen> {
           width: double.infinity,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: AppColors.petal,
+            color: context.colors.soft,
             borderRadius: BorderRadius.circular(20),
           ),
           child: SelectableText(
@@ -224,7 +268,7 @@ class _BookScreenState extends State<BookScreen> {
       if (_book.feelings.isNotEmpty)
         _buildSection(
           'This book made me feel',
-          _buildChips(_book.feelings, AppColors.petal),
+          _buildChips(_book.feelings, context.colors.soft),
         ),
       if (has(_book.summary)) _buildSection('The plot', _buildText(_book.summary!)),
       if (has(_book.notes))
@@ -245,7 +289,7 @@ class _BookScreenState extends State<BookScreen> {
           const SizedBox(height: 6),
           Text(
             _book.author,
-            style: const TextStyle(fontSize: 19, color: AppColors.muted),
+            style: TextStyle(fontSize: 19, color: context.colors.muted),
           ),
           for (final section in sections) ...[const SizedBox(height: 28), section],
           if (sections.isEmpty) ...[

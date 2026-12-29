@@ -176,8 +176,8 @@ class _BookListScreenState extends State<BookListScreen> {
                 filled: true,
                 fillColor: Colors.white,
                 contentPadding: EdgeInsets.zero,
-                enabledBorder: _searchBorder(AppColors.line),
-                focusedBorder: _searchBorder(AppColors.rose),
+                enabledBorder: _searchBorder(context.colors.line),
+                focusedBorder: _searchBorder(context.colors.accent),
               ),
             ),
           ),
@@ -196,7 +196,7 @@ class _BookListScreenState extends State<BookListScreen> {
     margin: const EdgeInsets.only(top: 28),
     padding: const EdgeInsets.all(28),
     decoration: BoxDecoration(
-      color: AppColors.pink,
+      color: context.colors.bright,
       borderRadius: BorderRadius.circular(28),
     ),
     child: Row(
@@ -258,11 +258,11 @@ class _BookListScreenState extends State<BookListScreen> {
             children: [
               TextSpan(
                 text: '  ${books.length}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'Nunito',
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.muted,
+                  color: context.colors.muted,
                 ),
               ),
             ],

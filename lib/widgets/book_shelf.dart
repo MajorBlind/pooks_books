@@ -152,7 +152,7 @@ class _BookShelfState extends State<BookShelf> {
         Container(
           height: 14,
           decoration: BoxDecoration(
-            color: AppColors.pink,
+            color: context.colors.bright,
             borderRadius: BorderRadius.circular(7),
           ),
         ),
@@ -239,7 +239,7 @@ class _TurningBook extends StatelessWidget {
                   child: Transform(
                     alignment: Alignment.centerRight,
                     transform: _rotated(angle),
-                    child: _Spine(book: book, look: look, shade: sin(angle) * 0.3),
+                    child: BookSpine(book: book, look: look, shade: sin(angle) * 0.3),
                   ),
                 ),
               if (coverWidth > 0.5)
@@ -261,12 +261,19 @@ class _TurningBook extends StatelessWidget {
   }
 }
 
-class _Spine extends StatelessWidget {
+// The side of a book that faces out on the shelf
+class BookSpine extends StatelessWidget {
   final Book book;
   final BookLook look;
+  // Darkens the spine as it turns away
   final double shade;
 
-  const _Spine({required this.book, required this.look, required this.shade});
+  const BookSpine({
+    super.key,
+    required this.book,
+    required this.look,
+    this.shade = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
