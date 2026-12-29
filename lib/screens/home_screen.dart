@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/auto_sync.dart';
 import '../services/sync_service.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/color_swatches.dart';
+import '../widgets/key_commands.dart';
 import 'account_screen.dart';
+import 'add_book_screen.dart';
 import 'book_list_screen.dart';
 import 'goals_screen.dart';
 
@@ -28,8 +31,11 @@ class _HomeScreenState extends State<HomeScreen> {
     MaterialApp.createMaterialHeroController(),
   ];
 
+  final _searchRequests = ValueNotifier(0);
+
   @override
   void dispose() {
+    _searchRequests.dispose();
     for (final hero in _heroes) {
       hero.dispose();
     }
@@ -37,6 +43,31 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _select(int index) => setState(() => _selected = index);
+
+  bool _isFormOpen(int page) {
+    var open = false;
+    _pages[page].currentState!.popUntil((route) {
+      open = isBookForm(route);
+      return true; // Only looks at the top page
+    });
+    return open;
+  }
+
+  // Opens over the page being looked at. A form that's already open stays.
+  void _addBook() {
+    if (_selected == _account) _select(0);
+    if (!_isFormOpen(_selected)) {
+      _pages[_selected].currentState!.push(bookFormRoute());
+    }
+  }
+
+  void _search() {
+    if (_selected != _account && _isFormOpen(_selected)) return;
+    _select(0);
+    if (_isFormOpen(0)) return;
+    _pages[0].currentState!.popUntil((route) => route.isFirst);
+    _searchRequests.value++;
+  }
 
   static String _describe(SyncStatus? status) {
     if (status == null) return 'Not signed in';
@@ -47,11 +78,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => KeyCommands(
+    commands: {
+      commandKey(LogicalKeyboardKey.keyN): _addBook,
+      commandKey(LogicalKeyboardKey.keyF): _search,
+    },
+    child: _buildHome(context),
+  );
+
+  Widget _buildHome(BuildContext context) {
     final content = IndexedStack(
       index: _selected,
       children: [
-        _buildPage(0, const BookListScreen()),
+        _buildPage(0, BookListScreen(searchRequests: _searchRequests)),
         _buildPage(1, const GoalsScreen()),
         // Only opened when asked for
         _selected == _account ? const AccountScreen() : const SizedBox.shrink(),

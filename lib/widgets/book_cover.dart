@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/book.dart';
 import '../models/cover_color.dart';
+import '../services/picture_store.dart';
 
 // The colours, picture and size a book always has on the shelf. They come from
 // its title and author, so they're the same on every device. The user can choose
@@ -71,9 +72,9 @@ class BookCover extends StatelessWidget {
               fit: BoxFit.cover,
               child: SizedBox(width: 200, height: 300, child: _drawn()),
             ),
-            if (book.coverPath != null)
-              Image.network(
-                book.coverPath!,
+            if (coverImage(book.coverPath) case final picture?)
+              Image(
+                image: picture,
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
                 errorBuilder: (context, error, stackTrace) =>

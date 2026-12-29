@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../database/database_helper.dart';
 import '../dates.dart';
@@ -6,6 +7,7 @@ import '../models/book.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
+import '../widgets/key_commands.dart';
 import '../widgets/meter.dart';
 import 'add_book_screen.dart';
 
@@ -71,9 +73,7 @@ class _BookScreenState extends State<BookScreen> {
   Future<void> _edit() async {
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (context) => AddBookScreen(bookToEdit: _book, library: widget.library),
-      ),
+      bookFormRoute(book: _book, library: widget.library),
     );
     if (mounted) await _reload();
   }
@@ -108,6 +108,16 @@ class _BookScreenState extends State<BookScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return KeyCommands(
+      commands: {
+        const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false):
+            () => Navigator.maybePop(context),
+      },
+      child: _buildPage(),
+    );
+  }
+
+  Widget _buildPage() {
     return Scaffold(
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(40, 28, 40, 40),
@@ -118,7 +128,10 @@ class _BookScreenState extends State<BookScreen> {
                 TextButton.icon(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.arrow_back),
-                  label: const Text('Back'),
+                  label: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Text('Back'), ShortcutHint.escape()],
+                  ),
                 ),
                 const Spacer(),
                 OutlinedButton.icon(

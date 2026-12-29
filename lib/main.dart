@@ -4,6 +4,7 @@ import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
 import 'services/auto_sync.dart';
 import 'services/palette_setting.dart';
+import 'services/picture_store.dart';
 import 'theme.dart';
 import 'widgets/app_logo.dart';
 import 'widgets/exit_guard.dart';
@@ -13,6 +14,7 @@ Future<void> main() async {
   // First, so the app doesn't open in one color and change to another
   await PaletteSetting.app.load();
   await PaletteSetting.logo.load();
+  await PictureStore.open();
   runApp(const PooksBooksApp());
   matchDockIconToLogo();
   _startAutoUpdater();

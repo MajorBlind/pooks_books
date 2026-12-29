@@ -6,6 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../database/database_helper.dart';
 import '../models/duplicate_pair.dart';
 import 'account_service.dart';
+import 'picture_store.dart';
+import 'picture_sync.dart';
 
 const _pullSize = 200;
 const _pushSize = 50;
@@ -21,12 +23,16 @@ class SyncResult {
   final List<String> problems;
   // Books held back until the user chooses whether to combine them
   final List<DuplicatePair> duplicates;
+  // Set when the books synced but some of the user's own pictures didn't.
+  // They're tried again at the next sync.
+  final String? pictureProblem;
 
   const SyncResult({
     this.received = 0,
     this.sent = 0,
     this.problems = const [],
     this.duplicates = const [],
+    this.pictureProblem,
   });
 }
 
@@ -53,14 +59,22 @@ class SyncService {
 
   final DatabaseHelper _library;
   final SupabaseClient _client;
+  final PictureSync? _pictures;
   Future<SyncResult>? _running;
 
-  SyncService(this._library, this._client);
+  SyncService(this._library, this._client, {PictureStore? pictures})
+    : _pictures = pictures == null
+          ? null
+          : PictureSync(_library, _client, pictures);
 
   static SyncService? _shared;
 
   static SyncService shared(SupabaseClient client) =>
-      _shared ??= SyncService(DatabaseHelper.instance, client);
+      _shared ??= SyncService(
+        DatabaseHelper.instance,
+        client,
+        pictures: PictureStore.shared,
+      );
 
   // Only one sync runs at a time; asking again joins the one in progress
   Future<SyncResult> sync() =>
@@ -79,7 +93,7 @@ class SyncService {
       final result = await _sync();
       status.value = SyncStatus(
         lastSynced: await _library.markSynced(),
-        error: result.problems.isEmpty ? null : result.problems.join('\n'),
+        error: [...result.problems, ?result.pictureProblem].join('\n').nullIfEmpty,
         waiting: result.duplicates.length,
         needsAttention:
             result.problems.isNotEmpty || result.duplicates.isNotEmpty,
@@ -145,7 +159,15 @@ class SyncService {
     final push = await _push(userId);
     // The server kept its own copy of some books, so fetch those
     if (push.skipped) received += await _pull(userId);
+    String? pictureProblem;
+    try {
+      await _pictures?.sync(userId);
+    } catch (e) {
+      // Never holds back the books
+      pictureProblem = "Your books are synced, but some of your own pictures aren't yet. $e";
+    }
     return SyncResult(
+      pictureProblem: pictureProblem,
       received: received,
       sent: push.sent,
       problems: push.problems,
@@ -254,6 +276,10 @@ class SyncService {
     });
     return stored.length;
   }
+}
+
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
 }
 
 Map<String, Object?> _toServer(String userId, Map<String, Object?> book) => {

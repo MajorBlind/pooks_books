@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../models/book.dart';
+import '../services/picture_store.dart';
 import '../theme.dart';
 import 'book_cover.dart';
 
@@ -74,8 +75,8 @@ class _BookShelfState extends State<BookShelf> {
   // Loads covers early so they're ready by the time a book is turned
   void _loadCovers() {
     for (final book in widget.books) {
-      if (book.coverPath case final url?) {
-        precacheImage(NetworkImage(url), context, onError: (_, _) {});
+      if (coverImage(book.coverPath) case final picture?) {
+        precacheImage(picture, context, onError: (_, _) {});
       }
     }
   }

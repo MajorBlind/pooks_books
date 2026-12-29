@@ -51,6 +51,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   uuid: ^4.7.0
   supabase_flutter: ^2.18.6
+  file_selector: ^1.1.0
+  image: ^4.15.1
 
 dev_dependencies:
   flutter_test:

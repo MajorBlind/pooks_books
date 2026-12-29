@@ -1,25 +1,57 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../database/database_helper.dart';
 import '../dates.dart';
 import '../models/book.dart';
 import '../models/cover_color.dart';
 import '../services/book_cover_service.dart';
+import '../services/picture_store.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
 import '../widgets/color_swatches.dart';
 import '../widgets/exit_guard.dart';
+import '../widgets/key_commands.dart';
+
+const _formName = 'book form';
+
+bool isBookForm(Route<dynamic> route) => route.settings.name == _formName;
+
+Route<void> bookFormRoute({Book? book, DatabaseHelper? library}) =>
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: _formName),
+      builder: (context) => AddBookScreen(bookToEdit: book, library: library),
+    );
+
+// Null when the user cancels
+Future<Uint8List?> _pickPictureFile() async {
+  const pictures = XTypeGroup(
+    label: 'Pictures',
+    extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp', 'gif', 'bmp'],
+    mimeTypes: ['image/*'],
+    uniformTypeIdentifiers: ['public.image'],
+  );
+  final file = await openFile(acceptedTypeGroups: const [pictures]);
+  return file?.readAsBytes();
+}
 
 class AddBookScreen extends StatefulWidget{
   final Book? bookToEdit;
   // Tests pass their own; the app uses the shared one
   final DatabaseHelper? library;
+  final Future<Uint8List?> Function() pickPicture;
 
-  const AddBookScreen({super.key, this.bookToEdit, this.library});
+  const AddBookScreen({
+    super.key,
+    this.bookToEdit,
+    this.library,
+    this.pickPicture = _pickPictureFile,
+  });
 
   @override
   State<AddBookScreen> createState() => _AddBookScreenState();
@@ -48,6 +80,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
   String? _coverPath;
   CoverColor? _coverColor;
   bool _isFetchingCover = false;
+  bool _isAddingPicture = false;
   bool _isSaving = false;
   // What the form held when it opened, to tell if anything has changed
   late final String _original;
@@ -178,18 +211,35 @@ class _AddBookScreenState extends State<AddBookScreen>{
         },
         child: child!,
       ),
-      child: _buildPage(),
+      child: KeyCommands(
+        commands: {
+          commandKey(LogicalKeyboardKey.keyS): () {
+            if (!_isSaving && !_isAddingPicture) _saveBook();
+          },
+          // Asks first if anything has changed, like the back arrow
+          const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false):
+              () => Navigator.maybePop(context),
+        },
+        child: _buildPage(),
+      ),
     );
   }
 
   Widget _buildPage() {
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: ShortcutHint.isShown ? 104 : null,
+        leading: ModalRoute.of(context)?.canPop ?? false
+            ? const Row(children: [BackButton(), ShortcutHint.escape()])
+            : null,
         title: Text(widget.bookToEdit != null ? 'Edit book' : 'Add a book'),
         actions: [
           ElevatedButton(
-            onPressed: _isSaving ? null : _saveBook,
-            child: const Text('Save Book'),
+            onPressed: _isSaving || _isAddingPicture ? null : _saveBook,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [const Text('Save Book'), ShortcutHint.command('S')],
+            ),
           ),
           const SizedBox(width: 24),
         ],
@@ -273,6 +323,24 @@ class _AddBookScreenState extends State<AddBookScreen>{
               : const Icon(Icons.image_search),
           label: Text(_isFetchingCover ? 'Searching...' : 'Find Cover'),
         ),
+        if (PictureStore.shared != null) ...[
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: _isFetchingCover || _isAddingPicture ? null : _useOwnPicture,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(_isAddingPicture ? 'Adding...' : 'Use my own picture'),
+          ),
+        ],
+        if (_coverPath != null) ...[
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: _isFetchingCover
+                ? null
+                : () => setState(() => _coverPath = null),
+            icon: const Icon(Icons.hide_image_outlined),
+            label: const Text('Remove cover'),
+          ),
+        ],
         const SizedBox(height: 24),
         _buildCoverColors(),
       ],
@@ -685,23 +753,28 @@ class _AddBookScreenState extends State<AddBookScreen>{
   }
 
   Future<void> _fetchCover() async{
-    if(_titleController.text.isEmpty || _authorController.text.isEmpty) return;
+    if(_titleController.text.trim().isEmpty || _authorController.text.trim().isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a title and an author to find covers')),
+      );
+      return;
+    }
 
     setState(() => _isFetchingCover = true);
 
     try{
-      final url = await BookCoverService.fetchCoverUrl(_titleController.text, _authorController.text);
+      final covers = await BookCoverService.findCovers(_titleController.text, _authorController.text);
       if(!mounted) return;
-      setState(() {
-        // Keep the existing cover when the search finds nothing
-        _coverPath = url ?? _coverPath;
-        _isFetchingCover = false;
-      });
-      if(url == null){
+      setState(() => _isFetchingCover = false);
+      if(covers.isEmpty){
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No cover found this title/author')),
+          const SnackBar(content: Text('No cover found for this title and author')),
         );
+        return;
       }
+      final chosen = await _chooseCover(covers);
+      // Closing the box without choosing keeps the cover there was
+      if(chosen != null && mounted) setState(() => _coverPath = chosen);
     }catch (e){
       if(!mounted) return;
       setState(() => _isFetchingCover = false);
@@ -710,6 +783,70 @@ class _AddBookScreenState extends State<AddBookScreen>{
       );
     }
   }
+
+  Future<void> _useOwnPicture() async {
+    setState(() => _isAddingPicture = true);
+    try {
+      final picture = await widget.pickPicture();
+      if (picture == null) return;
+      final address = await PictureStore.shared!.add(picture);
+      if (mounted) setState(() => _coverPath = address);
+    } catch (e) {
+      debugPrint('Could not add the picture: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("That picture couldn't be opened. Try another one.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingPicture = false);
+    }
+  }
+
+  Future<String?> _chooseCover(List<String> covers) => showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Choose a cover'),
+      scrollable: true,
+      content: SizedBox(
+        width: 460,
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 16,
+          runSpacing: 16,
+          children: [
+            for (final (i, url) in covers.indexed)
+              Semantics(
+                button: true,
+                label: 'Cover ${i + 1} of ${covers.length}',
+                child: InkWell(
+                  key: ValueKey(url),
+                  onTap: () => Navigator.pop(context, url),
+                  child: Container(
+                    width: 100,
+                    height: 150,
+                    color: context.colors.soft,
+                    child: Image.network(
+                      url,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _saveBook() async{
     final title = _titleController.text.trim();

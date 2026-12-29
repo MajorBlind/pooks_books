@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class BookCoverService {
-  static Future<String?> fetchCoverUrl(String title, String author) async {
+  // Addresses of the covers found, best match first
+  static Future<List<String>> findCovers(String title, String author) async {
     final query = Uri.encodeComponent('$title $author');
     final url = Uri.parse(
-        'https://openlibrary.org/search.json?q=$query&limit=1&fields=cover_i');
+        'https://openlibrary.org/search.json?q=$query&limit=30&fields=cover_i');
 
     final response = await http.get(
       url,
@@ -16,14 +17,14 @@ class BookCoverService {
       throw Exception('API returned ${response.statusCode}: ${response.body}');
     }
 
-    final data = jsonDecode(response.body);
-    final docs = data['docs'] as List?;
-    if (docs == null || docs.isEmpty) return null;
-
-    final coverId = docs[0]['cover_i'];
-    if (coverId == null) return null;
-
-    final imageUrl = 'https://covers.openlibrary.org/b/id/$coverId-M.jpg';
-    return imageUrl;
+    final docs = (jsonDecode(response.body)['docs'] as List?) ?? [];
+    final ids = {
+      for (final doc in docs)
+        // Open Library marks a removed cover with a negative number
+        if (doc['cover_i'] case final int id when id > 0) id,
+    };
+    return [
+      for (final id in ids) 'https://covers.openlibrary.org/b/id/$id-M.jpg',
+    ];
   }
 }

@@ -171,7 +171,9 @@ class _AccountScreenState extends State<AccountScreen> {
     }
 
     if (!mounted) return;
-    if (result.problems.isEmpty && result.duplicates.isEmpty) {
+    if (result.problems.isEmpty &&
+        result.duplicates.isEmpty &&
+        result.pictureProblem == null) {
       setState(() => _notice = 'Your library is up to date.');
     }
   });

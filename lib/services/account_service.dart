@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'picture_sync.dart';
+
 // Both values are meant to be public. The database's own rules are what keep
 // each user's books private. Never put a secret or service_role key here.
 const _supabaseUrl = 'https://axshdrmkeehpdcthqaps.supabase.co';
@@ -152,8 +154,12 @@ class AccountService {
     }
   }
 
-  // Deletes the account and its online books. Books on this device are kept.
+  // Deletes the account and its online books and pictures. Books on this device are kept.
   Future<void> deleteAccount() async {
+    // First, because only the account itself is allowed to remove them
+    if (_client.auth.currentUser?.id case final id?) {
+      await PictureSync.removeAll(_client, id);
+    }
     await runRequest(() => _client.rpc('delete_my_account'));
     await signOut();
   }

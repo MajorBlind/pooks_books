@@ -243,6 +243,7 @@ void main() {
     expect(server.service.email, fakeEmail);
     expect(sync.unlinked, isFalse);
 
+    server.on('/storage/v1/object/list/covers', [(200, <Object>[])]);
     server.on(_delete, [(204, null)]);
     await tap(tester, 'Delete account');
     await tap(tester, 'Delete account');

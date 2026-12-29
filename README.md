@@ -14,8 +14,9 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 - **Status-based library** — Books stand on shelves by status: *Reading*, *Want to Read*, and *Read*. Point at one and it turns to show its cover
 - **Rich reviews** — Rate books, jot your favorite quote, and track whether you'd recommend it with simple Yes / Maybe / Not Really pills
 - **Feelings & characters tracking** — Tag how a book made you feel with multi-select chips (add your own), and keep a running, growable list of characters
-- **Automatic cover art** — Book covers are fetched automatically via the Open Library API
+- **Cover art** — Choose from covers found through the Open Library API, use your own picture, or keep the drawn cover
 - **Your colors** — Pick from eight color sets for the app and its logo, and choose a color for each book's cover and spine
+- **Sort, filter and shortcuts** — Find books by author, series, feeling or rating, and use the keyboard shortcuts shown beside each button
 - **Reading goals dashboard** — See how much of your library you've read with a donut chart
 - **Auto-updates** — The app checks for and installs new versions on its own, so you're always on the latest release
 - **Works offline** — Your library is stored on your own computer, and no account is needed
@@ -34,8 +35,8 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 ## Privacy
 
 - **Without an account**, your library stays on your computer. The only book details sent anywhere are the title and author when you use *Find Cover*, which searches Open Library.
-- **With an account**, your email address and a copy of your library are stored online with Supabase. Other users can't see your books, but the person who runs Pooks' Books technically could.
-- You can sign out or delete your account at any time from the **Account** screen. Deleting it removes your online copy and keeps the books on your computer.
+- **With an account**, your email address and a copy of your library, including any cover pictures you add, are stored online with Supabase. Other users can't see your books or pictures, but the person who runs Pooks' Books technically could.
+- You can sign out or delete your account at any time from the **Account** screen. Deleting it removes your online copy, including your pictures, and keeps the books on your computer.
 
 ## Compatibility
 
