@@ -15,6 +15,7 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 - **Rich reviews** — Rate books, jot your favorite quote, and track whether you'd recommend it with simple Yes / Maybe / Not Really pills
 - **Feelings & characters tracking** — Tag how a book made you feel with multi-select chips (add your own), and keep a running, growable list of characters
 - **Automatic cover art** — Book covers are fetched automatically via the Open Library API
+- **Your colors** — Pick from eight color sets for the app and its logo, and choose a color for each book's cover and spine
 - **Reading goals dashboard** — See how much of your library you've read with a donut chart
 - **Auto-updates** — The app checks for and installs new versions on its own, so you're always on the latest release
 - **Works offline** — Your library is stored on your own computer, and no account is needed
