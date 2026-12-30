@@ -41,8 +41,10 @@ dependencies:
   fl_chart: ^0.69.0
   # Way to store small settings-style values (e.g. reading goal = 30 books) without needing full database
   shared_preferences: ^2.3.2
-  # For shipping updates to user
-  auto_updater: ^0.2.0
+  # For shipping updates to user, with the part that does the work on each platform
+  auto_updater: ^2.0.0
+  auto_updater_sparkle: ^1.0.0 # macOS
+  auto_updater_winsparkle: ^1.0.0 # Windows
   # Reliably finds macOS's real 'Application Support' folder
   path_provider: ^2.1.4
   
