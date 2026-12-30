@@ -6,6 +6,7 @@ import '../models/duplicate_pair.dart';
 import '../services/account_service.dart';
 import '../services/sync_service.dart';
 import '../theme.dart';
+import '../widgets/backup_panel.dart';
 import '../widgets/panel.dart';
 import 'duplicates_screen.dart';
 
@@ -267,9 +268,16 @@ class _AccountScreenState extends State<AccountScreen> {
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
-              child: _service == null
-                  ? _buildOpening()
-                  : Panel(child: signedIn ? _buildSignedIn(email) : _buildForm()),
+              child: Column(
+                children: [
+                  if (_service == null)
+                    _buildOpening()
+                  else
+                    Panel(child: signedIn ? _buildSignedIn(email) : _buildForm()),
+                  const SizedBox(height: 24),
+                  BackupPanel(syncFirst: signedIn ? () => _sync.sync() : null),
+                ],
+              ),
             ),
           ),
         ],

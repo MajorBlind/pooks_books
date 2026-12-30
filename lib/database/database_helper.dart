@@ -15,6 +15,16 @@ import 'package:uuid/uuid.dart';
 // Version 2 added what sync needs: extra columns on books, and sync_state
 const _schemaVersion = 2;
 
+// Books and goals on their way to or from a backup. Books are rows without the
+// columns that only matter on this device.
+typedef LibraryCopy = ({
+  List<Map<String, Object?>> books,
+  List<({int year, int goal, int updatedAt})> goals,
+});
+
+// How much a backup adds, and the covers of the books it adds
+typedef RestoreCount = ({int books, int goals, List<String> covers});
+
 // Singleton pattern - Assures only one database connection open for entire app
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -306,6 +316,128 @@ class DatabaseHelper {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       });
       localEdits.value++;
+    }
+
+    Future<LibraryCopy> copyForBackup() async{
+      final db = await database;
+      return db.transaction((txn) async {
+        final books = await txn.query(
+          'books',
+          where: 'deletedAt IS NULL',
+          orderBy: 'id',
+        );
+        final goals = await txn.query(
+          'goals',
+          where: 'goal IS NOT NULL',
+          orderBy: 'year',
+        );
+        return (
+          books: [
+            for (final row in books)
+              {
+                ...Book.fromMap(row).toMap()..remove('id'),
+                'uuid': row['uuid'],
+                'updatedAt': row['updatedAt'],
+              },
+          ],
+          goals: [
+            for (final row in goals)
+              (
+                year: row['year'] as int,
+                goal: row['goal'] as int,
+                updatedAt: row['updatedAt'] as int,
+              ),
+          ],
+        );
+      });
+    }
+
+    // Adds the books and goals that aren't here, including deleted ones, and
+    // changes nothing else. A preview only counts them.
+    //
+    // onlineIsKnown means this library has just synced, so a book it has never
+    // heard of can only have been deleted online. It's then dated now, to win
+    // over that deletion. Otherwise it keeps its old date, so that a newer
+    // version found online later isn't replaced.
+    Future<RestoreCount> restore(
+      LibraryCopy copy, {
+      bool preview = false,
+      bool onlineIsKnown = false,
+    }) async{
+      final db = await database;
+      final result = await db.transaction((txn) async {
+        final now = _now();
+        int dateOf(int saved) => onlineIsKnown ? now : min(saved, now);
+
+        final rows = await txn.query('books');
+        final byUuid = {for (final row in rows) row['uuid']: row};
+        final inCopy = {for (final book in copy.books) book['uuid']};
+        // Books typed in again by hand have another ID. Each stands for one
+        // book in the backup, so a reread saved as a second copy still counts.
+        final typedAgain = <String, int>{};
+        for (final row in rows) {
+          if (row['deletedAt'] != null || inCopy.contains(row['uuid'])) continue;
+          final key = DuplicatePair.matchKey(Book.fromMap(row));
+          typedAgain[key] = (typedAgain[key] ?? 0) + 1;
+        }
+
+        final covers = <String>[];
+        var books = 0;
+        for (final saved in copy.books) {
+          final local = byUuid[saved['uuid']];
+          if (local != null && local['deletedAt'] == null) continue;
+          final book = Book.fromMap(saved);
+          final key = DuplicatePair.matchKey(book);
+          if ((typedAgain[key] ?? 0) > 0) {
+            typedAgain[key] = typedAgain[key]! - 1;
+            continue;
+          }
+          books++;
+          if (book.coverPath case final cover?) covers.add(cover);
+          if (preview) continue;
+
+          final values = {...book.toMap()..remove('id'), 'uuid': saved['uuid']};
+          if (local == null) {
+            await txn.insert('books', {
+              ...values,
+              'updatedAt': dateOf(saved['updatedAt'] as int),
+            });
+          } else {
+            final id = local['id'] as int;
+            await txn.update(
+              'books',
+              {
+                ...values,
+                'deletedAt': null,
+                'updatedAt': await _nextEditTime(txn, id),
+              },
+              where: 'id = ?',
+              whereArgs: [id],
+            );
+          }
+        }
+
+        final goalsHere = {
+          for (final row in await txn.query('goals')) row['year']: row,
+        };
+        var goals = 0;
+        for (final (:year, :goal, :updatedAt) in copy.goals) {
+          final local = goalsHere[year];
+          if (local?['goal'] != null) continue;
+          goals++;
+          if (preview) continue;
+          await txn.insert('goals', {
+            'year': year,
+            'goal': goal,
+            'updatedAt': local == null
+                ? dateOf(updatedAt)
+                : max(now, (local['updatedAt'] as int) + 1),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        return (books: books, goals: goals, covers: covers);
+      });
+      if (!preview) localEdits.value++;
+      return result;
     }
 
     // ---- Used by SyncService ----
