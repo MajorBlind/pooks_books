@@ -7,8 +7,7 @@ import '../models/series.dart';
 import '../services/picture_store.dart';
 import '../theme.dart';
 import 'book_cover.dart';
-
-String coverHeroTag(Book book) => 'cover-${book.id}';
+import 'opening_book.dart';
 
 const _gap = 3.0;
 // Extra room on each side of a turned book, so it doesn't touch its neighbours
@@ -81,7 +80,7 @@ double _spaceBetween(Book left, Book right, Set<String> together) =>
 // it out and turns it to its cover.
 class BookShelf extends StatefulWidget {
   final List<Book> books;
-  // Completes when the user comes back to the shelf
+  // Completes when the book is closed and back on the shelf
   final Future<void> Function(Book book) onOpen;
 
   // The series that are kept side by side and named on the shelf's edge
@@ -165,7 +164,6 @@ class _BookShelfState extends State<BookShelf> {
     }
     if (!mounted) return;
     await widget.onOpen(book);
-    await Future<void>.delayed(_turnTime);
     if (mounted) setState(() => _opened = null);
   }
 
@@ -383,7 +381,7 @@ class _TurningBook extends StatelessWidget {
                   child: Transform(
                     alignment: Alignment.centerLeft,
                     transform: _rotated(angle - pi / 2),
-                    child: Hero(tag: coverHeroTag(book), child: BookCover(book)),
+                    child: CoverHero(book: book, child: BookCover(book)),
                   ),
                 ),
             ],

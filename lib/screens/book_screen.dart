@@ -7,23 +7,20 @@ import '../models/book.dart';
 import '../models/series.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
-import '../widgets/book_shelf.dart';
 import '../widgets/key_commands.dart';
 import '../widgets/meter.dart';
+import '../widgets/opening_book.dart';
 import 'add_book_screen.dart';
 
-// Fades in while the cover moves into place
-Future<void> openBook(BuildContext context, Book book, DatabaseHelper library) =>
-    Navigator.push(
-      context,
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 400),
-        reverseTransitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (_, _, _) => BookScreen(book: book, library: library),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
-      ),
-    );
+// Completes once the book is closed again and back in its place
+Future<void> openBook(BuildContext context, Book book, DatabaseHelper library) {
+  final route = BookRoute(
+    page: BookScreen(book: book, library: library),
+    still: MediaQuery.disableAnimationsOf(context),
+  );
+  Navigator.push(context, route);
+  return route.completed;
+}
 
 // A book's journal, for reading. Changes are made on the edit screen.
 class BookScreen extends StatefulWidget {
@@ -41,6 +38,8 @@ class _BookScreenState extends State<BookScreen> {
   // Every book in the same series, this one included
   List<Book> _series = [];
   bool _isUpdating = false;
+  final _stackKey = GlobalKey();
+  final _pagesKey = GlobalKey();
 
   @override
   void initState() {
@@ -140,76 +139,106 @@ class _BookScreenState extends State<BookScreen> {
   }
 
   Widget _buildPage() {
+    final route = ModalRoute.of(context);
+    final opening = MediaQuery.disableAnimationsOf(context)
+        ? kAlwaysCompleteAnimation
+        : route?.animation ?? kAlwaysCompleteAnimation;
+    final left = opening.drive(CurveTween(curve: leftPageFade));
+    final right = opening.drive(CurveTween(curve: rightPageFade));
     return Scaffold(
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(40, 28, 40, 40),
-        child: Column(
+      body: Listener(
+        onPointerDown: (_) {
+          if (route is BookRoute) route.skip();
+        },
+        child: Stack(
+          key: _stackKey,
           children: [
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [Text('Back'), ShortcutHint.escape()],
-                  ),
+            Positioned.fill(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(40, 28, 40, 40),
+                child: Column(
+                  children: [
+                    FadeTransition(opacity: left, child: _buildButtons()),
+                    const SizedBox(height: 20),
+                    _buildPages(opening, left, right),
+                  ],
                 ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  onPressed: _edit,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: context.colors.card,
-                borderRadius: BorderRadius.circular(28),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: context.colors.line, width: 2),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth < 700) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ColoredBox(color: context.colors.side, child: _buildFacts()),
-                        _buildJournal(),
-                      ],
-                    );
-                  }
-                  final left = constraints.maxWidth * 0.36;
-                  return Stack(
-                    children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: left,
-                        child: ColoredBox(color: context.colors.side),
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(width: left, child: _buildFacts()),
-                          Expanded(child: _buildJournal()),
-                        ],
-                      ),
-                    ],
-                  );
-                },
               ),
             ),
+            if (opening != kAlwaysCompleteAnimation)
+              Positioned.fill(
+                child: OpeningBook(
+                  book: _book,
+                  opening: opening,
+                  stackKey: _stackKey,
+                  pagesKey: _pagesKey,
+                ),
+              ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildButtons() => Row(
+    children: [
+      TextButton.icon(
+        onPressed: () => Navigator.pop(context),
+        icon: const Icon(Icons.arrow_back),
+        label: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [Text('Back'), ShortcutHint.escape()],
+        ),
+      ),
+      const Spacer(),
+      OutlinedButton.icon(
+        onPressed: _edit,
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Edit'),
+      ),
+    ],
+  );
+
+  // The open book: facts on the left page, the review on the right one
+  Widget _buildPages(
+    Animation<double> opening,
+    Animation<double> left,
+    Animation<double> right,
+  ) {
+    return LayoutBuilder(
+      key: _pagesKey,
+      builder: (context, constraints) {
+        final fold = foldOf(constraints.maxWidth);
+        final facts = FadeTransition(opacity: left, child: _buildFacts());
+        final journal = FadeTransition(opacity: right, child: _buildJournal());
+        return AnimatedBuilder(
+          animation: opening,
+          // Until the book is open, OpeningBook draws it
+          builder: (context, child) => CustomPaint(
+            painter: opening.value < bookIsOpen
+                ? null
+                : fold == 0
+                ? PagesPainter.one(context, _book)
+                : PagesPainter(context, _book, fold),
+            child: child,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: PagesPainter.edge),
+            child: fold == 0
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [facts, journal],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: constraints.maxWidth * fold, child: facts),
+                      Expanded(child: journal),
+                    ],
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -224,10 +253,7 @@ class _BookScreenState extends State<BookScreen> {
       padding: const EdgeInsets.all(32),
       child: Column(
         children: [
-          Hero(
-            tag: coverHeroTag(_book),
-            child: BookCover(_book, width: 208),
-          ),
+          BookCover(_book, width: 208),
           const SizedBox(height: 24),
           if (_book.status != ReadingStatus.read) ...[
             _buildNextStep(),

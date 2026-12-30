@@ -12,6 +12,7 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 ### Features
 
 - **Status-based library** — Books stand on shelves by status: *Reading*, *Want to Read*, and *Read*. Point at one and it turns to show its cover
+- **Books that open** — Opening a book swings its cover open to your review, with the details on the left page and your thoughts on the right
 - **Rich reviews** — Rate books, jot your favorite quote, and track whether you'd recommend it with simple Yes / Maybe / Not Really pills
 - **Feelings & characters tracking** — Tag how a book made you feel with multi-select chips (add your own), and keep a running, growable list of characters
 - **Cover art** — Choose from covers found through the Open Library API, use your own picture, or keep the drawn cover

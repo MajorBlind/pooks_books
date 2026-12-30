@@ -10,6 +10,7 @@ import '../services/auto_backup.dart';
 import '../theme.dart';
 import '../widgets/backup_note.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/opening_book.dart';
 import '../widgets/book_shelf.dart';
 import '../widgets/empty_shelf.dart';
 import '../widgets/filter_box.dart';
@@ -399,8 +400,8 @@ class _BookListScreenState extends State<BookListScreen> {
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             onTap: () => _open(book),
-            child: Hero(
-              tag: coverHeroTag(book),
+            child: CoverHero(
+              book: book,
               child: BookCover(book, width: 140),
             ),
           ),

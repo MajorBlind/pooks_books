@@ -8,7 +8,7 @@ import '../dates.dart';
 import '../models/book.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
-import '../widgets/book_shelf.dart';
+import '../widgets/opening_book.dart';
 import '../widgets/empty_shelf.dart';
 import '../widgets/goal_panel.dart';
 import '../widgets/meter.dart';
@@ -309,7 +309,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
       message: book.title,
       child: InkWell(
         onTap: () => openBook(context, book, _library),
-        child: flies ? Hero(tag: coverHeroTag(book), child: cover) : cover,
+        child: flies ? CoverHero(book: book, child: cover) : cover,
       ),
     );
   }
