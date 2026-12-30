@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
 import '../widgets/empty_shelf.dart';
+import '../widgets/goal_panel.dart';
 import '../widgets/meter.dart';
 import '../widgets/panel.dart';
 import 'book_screen.dart';
@@ -18,7 +19,9 @@ class GoalsScreen extends StatefulWidget {
   // Tests pass their own; the app uses the shared one
   final DatabaseHelper? library;
 
-  const GoalsScreen({super.key, this.library});
+  final DateTime Function() now;
+
+  const GoalsScreen({super.key, this.library, this.now = DateTime.now});
 
   @override
   State<GoalsScreen> createState() => _GoalsScreenState();
@@ -27,12 +30,16 @@ class GoalsScreen extends StatefulWidget {
 class _GoalsScreenState extends State<GoalsScreen> {
   late final DatabaseHelper _library = widget.library ?? DatabaseHelper.instance;
   List<Book> _books = [];
+  Map<int, int> _goals = {};
+  late final AppLifecycleListener _lifecycle;
   bool _isLoading = true;
   Object? _loadError;
 
   @override
   void initState() {
     super.initState();
+    // The year may have changed while the app was left open
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
     _library.revision.addListener(_loadData);
     _library.localEdits.addListener(_loadData);
     _loadData();
@@ -40,6 +47,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _library.revision.removeListener(_loadData);
     _library.localEdits.removeListener(_loadData);
     super.dispose();
@@ -47,15 +55,18 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   Future<void> _loadData() async {
     List<Book>? books;
+    Map<int, int>? goals;
     Object? error;
     try {
       books = await _library.getAllBooks();
+      goals = await _library.getGoals();
     } catch (e) {
       error = e;
     }
     if (!mounted) return;
     setState(() {
       _books = books ?? _books;
+      _goals = goals ?? _goals;
       _loadError = error;
       _isLoading = false;
     });
@@ -66,27 +77,40 @@ class _GoalsScreenState extends State<GoalsScreen> {
     if (_isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (_loadError != null || _books.isEmpty) {
+    if (_loadError != null) {
       return Scaffold(
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_loadError == null) ...[
-                const EmptyShelf(width: 280),
-                const SizedBox(height: 20),
-              ],
               Text(
-                _loadError == null
-                    ? 'Add some books to see your progress!'
-                    : 'Your library could not be opened.\n$_loadError',
+                'Your library could not be opened.\n$_loadError',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 18),
               ),
-              if (_loadError != null)
-                TextButton(onPressed: _loadData, child: const Text('Try again')),
+              TextButton(onPressed: _loadData, child: const Text('Try again')),
             ],
           ),
+        ),
+      );
+    }
+    if (_books.isEmpty) {
+      return Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(40, 32, 40, 40),
+          children: [
+            Text('My progress', style: heading(38)),
+            const SizedBox(height: 28),
+            _buildGoal(),
+            const SizedBox(height: 48),
+            const Center(child: EmptyShelf(width: 280)),
+            const SizedBox(height: 20),
+            const Text(
+              'Add some books to see your progress!',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18),
+            ),
+          ],
         ),
       );
     }
@@ -102,6 +126,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
               Text('My progress', style: heading(38)),
               const SizedBox(height: 28),
               _buildSummary(),
+              const SizedBox(height: 24),
+              _buildGoal(),
               const SizedBox(height: 24),
               _buildMonths(),
               const SizedBox(height: 24),
@@ -122,6 +148,27 @@ class _GoalsScreenState extends State<GoalsScreen> {
           );
         },
       ),
+    );
+  }
+
+  Future<void> _setGoal(int year, int? goal) async {
+    try {
+      await _library.setGoal(year, goal);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save your goal: $e')),
+      );
+    }
+  }
+
+  Widget _buildGoal() {
+    final now = widget.now();
+    return GoalPanel(
+      books: _books,
+      goals: _goals,
+      now: now,
+      onChanged: (goal) => _setGoal(now.year, goal),
     );
   }
 
@@ -205,7 +252,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   Widget _buildMonths() {
     const mostShown = 3;
-    final now = DateTime.now();
+    final now = widget.now();
     final months = [for (var i = 5; i >= 0; i--) DateTime(now.year, now.month - i)];
     List<Book> finishedIn(DateTime month) => _books.where((b) {
       final date = b.finishDate;

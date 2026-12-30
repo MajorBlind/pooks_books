@@ -24,6 +24,8 @@ class _FakeServer {
   bool online = true;
   bool loseNextReply = false;
   int requests = 0;
+  // By user and year. Null until the table has been added to the server.
+  Map<String, Map<String, dynamic>>? goals = {};
 
   String _nextChange() => DateTime.utc(2026, 12, 28)
       .add(Duration(microseconds: ++_changes))
@@ -42,6 +44,9 @@ class _FakeServer {
     if (request.url.path == '/auth/v1/token') {
       final user = {...fakeUser(), 'id': userId};
       return _json(200, {...fakeSession, 'user': user}, request);
+    }
+    if (request.url.path == '/rest/v1/reading_goals' && online) {
+      return _handleGoals(request, userId);
     }
     requests++;
     if (!online) throw http.ClientException('offline');
@@ -76,6 +81,32 @@ class _FakeServer {
     if (loseNextReply) {
       loseNextReply = false;
       throw http.ClientException('connection lost');
+    }
+    return _json(201, stored, request);
+  }
+
+  // Follows supabase/migrations/20261230000000_create_reading_goals.sql
+  http.Response _handleGoals(http.Request request, String userId) {
+    final goals = this.goals;
+    if (goals == null) {
+      return _json(404, {'code': 'PGRST205', 'message': 'no such table'}, request);
+    }
+    final query = request.url.queryParameters;
+    if (request.method == 'GET') {
+      expect(query['user_id'], 'eq.$userId');
+      return _json(200, [
+        for (final row in goals.values)
+          if (row['user_id'] == userId) row,
+      ], request);
+    }
+    expect(query['on_conflict'], 'user_id,year');
+    final stored = <Map<String, dynamic>>[];
+    for (final row in (jsonDecode(request.body) as List).cast<Map<String, dynamic>>()) {
+      expect(row['user_id'], userId);
+      final key = '$userId ${row['year']}';
+      if (row['updated_at'] <= (goals[key]?['updated_at'] ?? 0)) continue;
+      goals[key] = row;
+      stored.add({'year': row['year'], 'updated_at': row['updated_at']});
     }
     return _json(201, stored, request);
   }
@@ -551,6 +582,79 @@ void main() {
     expect(b.sync.status.value.needsAttention, isTrue);
     await b.sync.unlink();
     expect(b.sync.status.value.needsAttention, isFalse);
+  });
+
+  group('reading goals', () {
+    test('a goal reaches the other computer, and so does removing it', () async {
+      final a = await device(), b = await device();
+      await a.library.setGoal(2026, 24);
+      await a.library.setGoal(2027, 30);
+      await a.sync.sync();
+      final before = b.library.revision.value;
+      await b.sync.sync();
+      expect(await b.library.getGoals(), {2026: 24, 2027: 30});
+      expect(b.library.revision.value, before + 1);
+
+      // Nothing more to send or show
+      expect(await a.library.unsentGoals(), isEmpty);
+      await b.sync.sync();
+      expect(b.library.revision.value, before + 1);
+
+      server.time += 1000;
+      await b.library.setGoal(2027, null);
+      await b.sync.sync();
+      await a.sync.sync();
+      expect(await a.library.getGoals(), {2026: 24});
+    });
+
+    test('the newest goal wins, whichever computer syncs first', () async {
+      final a = await device(), b = await device();
+      await a.library.setGoal(2026, 10);
+      server.time += 1000;
+      await b.library.setGoal(2026, 20);
+      await b.sync.sync();
+      await a.sync.sync();
+      expect(await a.library.getGoals(), {2026: 20});
+
+      // An edit made after seeing the other one always counts as newer
+      server.time -= 5000;
+      await a.library.setGoal(2026, 15);
+      await a.sync.sync();
+      await b.sync.sync();
+      expect(await b.library.getGoals(), {2026: 15});
+    });
+
+    test('a goal set before signing in joins the account', () async {
+      final a = await device();
+      await a.library.setGoal(2026, 12);
+      await a.sync.sync();
+      expect(server.goals!.values.single['goal'], 12);
+
+      // And moves along if the library changes accounts
+      final other = await device(library: a.library, userId: _otherUserId);
+      await other.sync.relink();
+      await other.sync.sync();
+      expect(server.goals, hasLength(2));
+      devices.remove(a);
+      await a.client.dispose();
+    });
+
+    test('a problem with goals never holds back the books', () async {
+      final a = await device(), b = await device();
+      server.goals = null;
+      await add(a, 'Dune');
+      await a.library.setGoal(2026, 12);
+      final result = await a.sync.sync();
+      expect(result.sent, 1);
+      expect(result.goalProblem, contains('Your books are synced'));
+      expect(a.sync.status.value.error, contains('reading goal'));
+      expect(a.sync.status.value.needsAttention, isFalse);
+
+      server.goals = {};
+      expect((await a.sync.sync()).goalProblem, isNull);
+      await b.sync.sync();
+      expect(await b.library.getGoals(), {2026: 12});
+    });
   });
 
   test('only changes made by the user ask for a sync', () async {

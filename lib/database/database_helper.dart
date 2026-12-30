@@ -69,6 +69,7 @@ class DatabaseHelper {
         version: _schemaVersion,
         onCreate: _createDB,
         onUpgrade: _upgradeDB,
+        onOpen: _addGoals,
         // Without this, a library from a newer app would be opened and
         // silently marked as an older version
         onDowngrade: onDatabaseVersionChangeError,
@@ -166,6 +167,21 @@ class DatabaseHelper {
         // After a spell on 1.0.2, read everything again in case it removed books
         await db.execute('UPDATE sync_state SET pulledTo = NULL');
     }
+
+    // One yearly reading goal per row. A removed goal keeps its row with an
+    // empty goal, so other devices can learn about it. The times work as they
+    // do for books.
+    //
+    // This is apart from the numbered upgrades, because versions without goals
+    // can open the library as usual and leave this table alone.
+    Future<void> _addGoals(Database db) => db.execute('''
+        CREATE TABLE IF NOT EXISTS goals(
+            year INTEGER PRIMARY KEY,
+            goal INTEGER,
+            updatedAt INTEGER NOT NULL,
+            syncedAt INTEGER
+            )
+        ''');
 
     // Always later than the book's last edit, even if that came from a device
     // whose clock is slightly ahead of this one
@@ -271,7 +287,94 @@ class DatabaseHelper {
       return deleted;
     }
 
+    // Reading goals by year
+    Future<Map<int, int>> getGoals() async{
+      final rows = await (await database).query('goals', where: 'goal IS NOT NULL');
+      return {for (final row in rows) row['year'] as int: row['goal'] as int};
+    }
+
+    // Null removes the year's goal
+    Future<void> setGoal(int year, int? goal) async{
+      final db = await database;
+      await db.transaction((txn) async {
+        final rows = await txn.query('goals', where: 'year = ?', whereArgs: [year]);
+        final last = rows.isEmpty ? 0 : rows.single['updatedAt'] as int;
+        await txn.insert('goals', {
+          'year': year,
+          'goal': goal,
+          'updatedAt': max(_now(), last + 1),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+      localEdits.value++;
+    }
+
     // ---- Used by SyncService ----
+
+    Future<List<({int year, int? goal, int updatedAt})>> unsentGoals() async{
+      final db = await database;
+      // As for books, the server refuses times far in the future
+      final now = _now();
+      await db.update(
+        'goals',
+        {'updatedAt': now},
+        where: 'updatedAt > ?',
+        whereArgs: [now + const Duration(days: 1).inMilliseconds],
+      );
+      final rows = await db.query(
+        'goals',
+        where: 'syncedAt IS NULL OR syncedAt <> updatedAt',
+      );
+      return [
+        for (final row in rows)
+          (
+            year: row['year'] as int,
+            goal: row['goal'] as int?,
+            updatedAt: row['updatedAt'] as int,
+          ),
+      ];
+    }
+
+    // Records what the server stored, unless the goal has changed since
+    Future<void> markGoalsSent(Map<int, int> updatedAtByYear) async{
+      final db = await database;
+      for (final MapEntry(key: year, value: time) in updatedAtByYear.entries) {
+        await db.update(
+          'goals',
+          {'syncedAt': time},
+          where: 'year = ? AND updatedAt = ?',
+          whereArgs: [year, time],
+        );
+      }
+    }
+
+    // The newest edit wins, and the server's copy wins a tie
+    Future<void> mergeGoals(
+      String userId,
+      List<({int year, int? goal, int updatedAt})> incoming,
+    ) async{
+      final db = await database;
+      final changed = await db.transaction((txn) async {
+        final state = (await txn.query('sync_state')).single;
+        if (state['userId'] != userId) {
+          throw StateError('This library now belongs to another account.');
+        }
+        final here = {for (final row in await txn.query('goals')) row['year']: row};
+        var changed = false;
+        for (final (:year, :goal, :updatedAt) in incoming) {
+          final local = here[year];
+          if (local != null && updatedAt < (local['updatedAt'] as int)) continue;
+          await txn.insert('goals', {
+            'year': year,
+            'goal': goal,
+            'updatedAt': updatedAt,
+            'syncedAt': updatedAt,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+          if (goal != local?['goal']) changed = true;
+        }
+        return changed;
+      });
+      if (changed) revision.value++;
+    }
 
     Future<({String? userId, String? pulledTo, DateTime? lastSynced})>
     syncState() async{
@@ -307,6 +410,7 @@ class DatabaseHelper {
           'syncedAt': null,
           'checkDuplicate': userId == null ? null : 1,
         });
+        await txn.update('goals', {'syncedAt': null});
       });
     }
 

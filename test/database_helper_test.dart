@@ -240,6 +240,27 @@ void main() {
     );
   });
 
+  test('a library from before goals keeps its books and can hold goals', () async {
+    var helper = await openHelper();
+    await helper.insertBook(_minimalBook);
+    final db = await helper.database;
+    final version = await db.getVersion();
+    await db.execute('DROP TABLE goals');
+    await db.close();
+    opened.clear();
+
+    helper = await openHelper();
+    expect((await helper.getAllBooks()).single.title, 'Dune');
+    expect(await helper.getGoals(), isEmpty);
+    await helper.setGoal(2026, 24);
+    await helper.setGoal(2026, 30);
+    await helper.setGoal(2027, 12);
+    await helper.setGoal(2027, null);
+    expect(await helper.getGoals(), {2026: 30});
+    // So earlier versions of the app can still open it
+    expect(await (await helper.database).getVersion(), version);
+  });
+
   test('editing a book updates its time but not its shared ID', () async {
     final helper = await openHelper();
     final saved = await helper.insertBook(

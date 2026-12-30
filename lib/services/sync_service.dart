@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../database/database_helper.dart';
 import '../models/duplicate_pair.dart';
 import 'account_service.dart';
+import 'goal_sync.dart';
 import 'picture_store.dart';
 import 'picture_sync.dart';
 
@@ -26,6 +27,8 @@ class SyncResult {
   // Set when the books synced but some of the user's own pictures didn't.
   // They're tried again at the next sync.
   final String? pictureProblem;
+  // The same for reading goals
+  final String? goalProblem;
 
   const SyncResult({
     this.received = 0,
@@ -33,6 +36,7 @@ class SyncResult {
     this.problems = const [],
     this.duplicates = const [],
     this.pictureProblem,
+    this.goalProblem,
   });
 }
 
@@ -93,7 +97,11 @@ class SyncService {
       final result = await _sync();
       status.value = SyncStatus(
         lastSynced: await _library.markSynced(),
-        error: [...result.problems, ?result.pictureProblem].join('\n').nullIfEmpty,
+        error: [
+          ...result.problems,
+          ?result.goalProblem,
+          ?result.pictureProblem,
+        ].join('\n').nullIfEmpty,
         waiting: result.duplicates.length,
         needsAttention:
             result.problems.isNotEmpty || result.duplicates.isNotEmpty,
@@ -159,6 +167,13 @@ class SyncService {
     final push = await _push(userId);
     // The server kept its own copy of some books, so fetch those
     if (push.skipped) received += await _pull(userId);
+    String? goalProblem;
+    try {
+      await GoalSync(_library, _client).sync(userId);
+    } catch (e) {
+      // Never holds back the books
+      goalProblem = "Your books are synced, but your reading goal isn't yet. $e";
+    }
     String? pictureProblem;
     try {
       await _pictures?.sync(userId);
@@ -168,6 +183,7 @@ class SyncService {
     }
     return SyncResult(
       pictureProblem: pictureProblem,
+      goalProblem: goalProblem,
       received: received,
       sent: push.sent,
       problems: push.problems,
