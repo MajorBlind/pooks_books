@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import '../models/duplicate_pair.dart';
 import '../services/account_service.dart';
 import '../services/sync_service.dart';
-import '../widgets/journal_card.dart';
+import '../theme.dart';
+import '../widgets/panel.dart';
 import 'duplicates_screen.dart';
 
 enum _Step { signIn, create, confirm, forgot, reset }
@@ -233,7 +234,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: context.colors.danger),
             child: const Text('Delete account'),
           ),
         ],
@@ -256,24 +257,21 @@ class _AccountScreenState extends State<AccountScreen> {
     final signedIn = email != null && _step != _Step.reset;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Account'),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (_service == null)
-                _buildOpening()
-              else if (signedIn)
-                _buildSignedIn(email)
-              else
-                _buildForm(),
-            ],
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(40, 32, 40, 40),
+        children: [
+          Text('Account', style: heading(38)),
+          const SizedBox(height: 28),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: _service == null
+                  ? _buildOpening()
+                  : Panel(child: signedIn ? _buildSignedIn(email) : _buildForm()),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -292,51 +290,77 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Widget _buildSignedIn(String email) {
     final status = _sync.status.value;
-    return JournalCard(
-      title: 'Signed In',
-      tagColor: const Color(0xFFA9B79E),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(email, style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(
-            status.running ? 'Syncing...' : _describeTime(status.lastSynced),
+    final quiet = TextStyle(color: context.colors.muted, fontSize: 16);
+    final divider = Divider(height: 48, thickness: 2, color: context.colors.line);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Signed In', style: heading(24)),
+        const SizedBox(height: 14),
+        _buildRow(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                email,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                status.running ? 'Syncing...' : _describeTime(status.lastSynced),
+                style: quiet,
+              ),
+            ],
           ),
-          if (status.waiting > 0) ...[
-            const SizedBox(height: 6),
-            Text(
-              '${status.waiting == 1 ? '1 book is' : '${status.waiting} books are'} '
-              'on this device and online. Press Sync now to choose whether to '
-              'combine them.',
-            ),
-          ],
-          ..._buildMessages(syncError: status.error),
-          const SizedBox(height: 14),
-          ElevatedButton(
+          ElevatedButton.icon(
             onPressed: _busy ? null : _syncNow,
-            child: Text(_busy ? 'Please wait...' : 'Sync now'),
+            icon: const Icon(Icons.sync),
+            label: Text(_busy ? 'Please wait...' : 'Sync now'),
           ),
-          const SizedBox(height: 8),
+        ),
+        if (status.waiting > 0) ...[
+          const SizedBox(height: 16),
+          Text(
+            '${status.waiting == 1 ? '1 book is' : '${status.waiting} books are'} '
+            'on this device and online. Press Sync now to choose whether to '
+            'combine them.',
+          ),
+        ],
+        ..._buildMessages(syncError: status.error),
+        divider,
+        _buildRow(
+          Text('Signing out keeps the books on this device.', style: quiet),
           OutlinedButton(
             onPressed: _busy ? null : () => _run((service) => service.signOut()),
             child: const Text('Sign out'),
           ),
-          const Text(
-            'Signing out keeps the books on this device.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: _busy ? null : _confirmDelete,
-            child: const Text('Delete account'),
-          ),
-        ],
-      ),
+        ),
+        divider,
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: context.colors.danger),
+          onPressed: _busy ? null : _confirmDelete,
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Delete account'),
+        ),
+      ],
     );
   }
+
+  // Puts the button beside the text, or under it when there's little room
+  Widget _buildRow(Widget text, Widget button) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxWidth < 420
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [text, const SizedBox(height: 14), button],
+          )
+        : Row(
+            children: [
+              Expanded(child: text),
+              const SizedBox(width: 20),
+              button,
+            ],
+          ),
+  );
 
   Widget _buildForm() {
     final (title, help, button) = switch (_step) {
@@ -373,77 +397,84 @@ class _AccountScreenState extends State<AccountScreen> {
         _step == _Step.signIn || _step == _Step.create || _step == _Step.reset;
     final newPassword = _step != _Step.signIn;
 
-    return JournalCard(
-      title: title,
-      tagColor: const Color(0xFFD98D74),
-      child: AutofillGroup(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(help),
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: heading(24)),
+          const SizedBox(height: 8),
+          Text(help, style: TextStyle(color: context.colors.muted, fontSize: 16)),
+          const SizedBox(height: 22),
+          TextField(
+            controller: _emailController,
+            // The code belongs to this address, so don't let it change
+            enabled: !_busy && !asksForCode,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            autofillHints: const [AutofillHints.email],
+            decoration: roundedField(context, label: 'Email'),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (asksForCode) ...[
+            const SizedBox(height: 14),
             TextField(
-              controller: _emailController,
-              // The code belongs to this address, so don't let it change
-              enabled: !_busy && !asksForCode,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(labelText: 'Email'),
+              controller: _codeController,
+              enabled: !_busy,
+              keyboardType: TextInputType.number,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              decoration: roundedField(context, label: 'Code'),
               onSubmitted: (_) => _submit(),
             ),
-            if (asksForCode)
-              TextField(
-                controller: _codeController,
-                enabled: !_busy,
-                keyboardType: TextInputType.number,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                decoration: const InputDecoration(labelText: 'Code'),
-                onSubmitted: (_) => _submit(),
-              ),
-            if (asksForPassword)
-              TextField(
-                controller: _passwordController,
-                enabled: !_busy,
-                obscureText: true,
-                autofillHints: [
-                  newPassword
-                      ? AutofillHints.newPassword
-                      : AutofillHints.password,
-                ],
-                decoration: InputDecoration(
-                  labelText: newPassword ? 'New password' : 'Password',
-                ),
-                onSubmitted: (_) => _submit(),
-              ),
-            ..._buildMessages(),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: _busy ? null : _submit,
-              child: Text(_busy ? 'Please wait...' : button),
-            ),
-            const SizedBox(height: 4),
-            if (_step == _Step.signIn) ...[
-              _buildLink('Create an account', () => _goTo(_Step.create)),
-              _buildLink('Forgot your password?', () => _goTo(_Step.forgot)),
-            ] else ...[
-              if (_step == _Step.confirm)
-                _buildLink(
-                  'Send a new code',
-                  () => _run((service) async {
-                    await service.resendConfirmation(
-                      _emailController.text.trim(),
-                    );
-                    if (mounted) {
-                      setState(() => _notice = 'A new code is on its way.');
-                    }
-                  }),
-                ),
-              if (_step == _Step.reset)
-                _buildLink('Send a new code', () => _goTo(_Step.forgot)),
-              _buildLink('Back to sign in', () => _goTo(_Step.signIn)),
-            ],
           ],
-        ),
+          if (asksForPassword) ...[
+            const SizedBox(height: 14),
+            TextField(
+              controller: _passwordController,
+              enabled: !_busy,
+              obscureText: true,
+              autofillHints: [
+                newPassword ? AutofillHints.newPassword : AutofillHints.password,
+              ],
+              decoration: roundedField(
+                context,
+                label: newPassword ? 'New password' : 'Password',
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+          ..._buildMessages(),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? 'Please wait...' : button),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              if (_step == _Step.signIn) ...[
+                _buildLink('Create an account', () => _goTo(_Step.create)),
+                _buildLink('Forgot your password?', () => _goTo(_Step.forgot)),
+              ] else ...[
+                _buildLink('Back to sign in', () => _goTo(_Step.signIn)),
+                if (_step == _Step.confirm)
+                  _buildLink(
+                    'Send a new code',
+                    () => _run((service) async {
+                      await service.resendConfirmation(
+                        _emailController.text.trim(),
+                      );
+                      if (mounted) {
+                        setState(() => _notice = 'A new code is on its way.');
+                      }
+                    }),
+                  ),
+                if (_step == _Step.reset)
+                  _buildLink('Send a new code', () => _goTo(_Step.forgot)),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -454,12 +485,12 @@ class _AccountScreenState extends State<AccountScreen> {
   List<Widget> _buildMessages({String? syncError}) => [
     if (_error ?? syncError case final error?)
       Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Text(error, style: const TextStyle(color: Colors.red)),
+        padding: const EdgeInsets.only(top: 16),
+        child: Text(error, style: TextStyle(color: context.colors.danger)),
       ),
     if (_notice != null)
       Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 16),
         child: Text(_notice!),
       ),
   ];

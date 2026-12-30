@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../services/mac_window.dart';
+import '../theme.dart';
 
 // Asks before the app quits while a form holds unsaved changes. The macOS
 // window turns closing into quitting, so this covers both.
@@ -56,7 +57,7 @@ class _ExitGuardState extends State<ExitGuard> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              style: TextButton.styleFrom(foregroundColor: Colors.red.shade800),
+              style: TextButton.styleFrom(foregroundColor: context.colors.danger),
               child: const Text('Quit'),
             ),
           ],

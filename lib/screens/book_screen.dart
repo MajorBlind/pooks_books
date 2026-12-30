@@ -145,7 +145,7 @@ class _BookScreenState extends State<BookScreen> {
             Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.colors.card,
                 borderRadius: BorderRadius.circular(28),
               ),
               foregroundDecoration: BoxDecoration(
@@ -158,7 +158,7 @@ class _BookScreenState extends State<BookScreen> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ColoredBox(color: AppColors.cream, child: _buildFacts()),
+                        ColoredBox(color: context.colors.side, child: _buildFacts()),
                         _buildJournal(),
                       ],
                     );
@@ -171,7 +171,7 @@ class _BookScreenState extends State<BookScreen> {
                         top: 0,
                         bottom: 0,
                         width: left,
-                        child: const ColoredBox(color: AppColors.cream),
+                        child: ColoredBox(color: context.colors.side),
                       ),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,7 +289,7 @@ class _BookScreenState extends State<BookScreen> {
       if (_book.characters.isNotEmpty)
         _buildSection(
           'Characters I loved',
-          _buildChips(_book.characters, AppColors.sage),
+          _buildChips(_book.characters, context.colors.sage),
         ),
     ];
 

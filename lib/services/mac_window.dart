@@ -14,6 +14,9 @@ class MacWindow {
   // Lasts until the app closes. Null brings back the usual icon.
   static Future<void> setDockIcon(Uint8List? png) => _send('setDockIcon', png);
 
+  // The title bar: light, dark or system
+  static Future<void> setAppearance(String mode) => _send('setAppearance', mode);
+
   static Future<void> _send(String method, Object? value) async {
     if (!Platform.isMacOS) return;
     try {

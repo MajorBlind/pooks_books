@@ -7,22 +7,22 @@ class Meter extends StatelessWidget {
   final String label;
   final int value;
   final IconData icon;
-  final Color? _color;
+  final bool _isSpice;
   final double size;
 
   const Meter.rating(this.value, {super.key, this.size = 18})
     : label = 'Rating',
       icon = Icons.favorite,
-      _color = null;
+      _isSpice = false;
 
   const Meter.spice(this.value, {super.key, this.size = 18})
     : label = 'Spice',
       icon = Icons.local_fire_department,
-      _color = AppColors.flame;
+      _isSpice = true;
 
   @override
   Widget build(BuildContext context) {
-    final color = _color ?? context.colors.accent;
+    final color = _isSpice ? context.colors.flame : context.colors.accent;
     return Semantics(
       label: '$label: $value out of 5',
       child: Row(

@@ -14,9 +14,11 @@ Future<void> main() async {
   // First, so the app doesn't open in one color and change to another
   await PaletteSetting.app.load();
   await PaletteSetting.logo.load();
+  await ModeSetting.load();
   await PictureStore.open();
   runApp(const PooksBooksApp());
   matchDockIconToLogo();
+  matchWindowToMode();
   _startAutoUpdater();
   AutoSync.instance.start();
 }
@@ -41,11 +43,13 @@ class PooksBooksApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: PaletteSetting.app.current,
-      builder: (context, palette, home) => MaterialApp(
+    return ListenableBuilder(
+      listenable: Listenable.merge([PaletteSetting.app.current, ModeSetting.current]),
+      builder: (context, home) => MaterialApp(
         title: "Pooks' Books",
-        theme: buildTheme(palette),
+        theme: buildTheme(PaletteSetting.app.current.value),
+        darkTheme: buildTheme(PaletteSetting.app.current.value, Brightness.dark),
+        themeMode: ModeSetting.current.value,
         home: home,
       ),
       child: const ExitGuard(child: HomeScreen()),

@@ -284,6 +284,8 @@ class BookSpine extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       foregroundDecoration: BoxDecoration(
         color: Colors.black.withValues(alpha: shade),
+        borderRadius: BorderRadius.circular(5),
+        border: darkModeEdge(context),
       ),
       decoration: BoxDecoration(
         color: look.background,

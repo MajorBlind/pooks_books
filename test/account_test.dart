@@ -276,12 +276,16 @@ void main() {
     sync.result = SyncResult(duplicates: [differs, same]);
 
     await tap(tester, 'Sync now');
-    expect(find.text('Rating: 4/5 here, 5/5 online'), findsOneWidget);
+    expect(find.text('This device'), findsOneWidget);
+    expect(find.text('4/5'), findsOneWidget);
+    expect(find.text('5/5'), findsOneWidget);
     await tap(tester, 'Decide later');
     expect(sync.choices, isNull);
     expect(find.textContaining('2 books are on this device'), findsOneWidget);
 
     await tap(tester, 'Sync now');
+    await tester.ensureVisible(find.text('Combine, using the online details'));
+    await tester.pumpAndSettle();
     await tap(tester, 'Combine, using the online details');
     await tester.drag(find.byType(ListView).last, const Offset(0, -500));
     await tester.pumpAndSettle();

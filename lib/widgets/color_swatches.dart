@@ -20,7 +20,7 @@ class ColorChoice extends StatelessWidget {
     required this.color,
     required this.selected,
     required this.onTap,
-    this.iconColor = Colors.white,
+    required this.iconColor,
     this.icon,
   });
 
@@ -77,7 +77,14 @@ Future<void> showPalettePicker(BuildContext context) => showDialog<void>(
         children: [
           Text('App', style: heading(19)),
           const SizedBox(height: 12),
-          _PaletteChoices(PaletteSetting.app, color: (colors) => colors.accent),
+          _PaletteChoices(
+            PaletteSetting.app,
+            brightness: Theme.of(context).brightness,
+            color: (colors) => colors.accent,
+            iconColor: (colors) => colors.onAccent,
+          ),
+          const SizedBox(height: 20),
+          const _ModeChoices(),
           const SizedBox(height: 24),
           Row(
             children: [
@@ -104,9 +111,16 @@ Future<void> showPalettePicker(BuildContext context) => showDialog<void>(
 class _PaletteChoices extends StatelessWidget {
   final PaletteSetting setting;
   final Color Function(AppColors colors) color;
-  final Color Function(AppColors colors)? iconColor;
+  final Color Function(AppColors colors) iconColor;
+  // The logo looks the same in light and dark
+  final Brightness brightness;
 
-  const _PaletteChoices(this.setting, {required this.color, this.iconColor});
+  const _PaletteChoices(
+    this.setting, {
+    required this.color,
+    required this.iconColor,
+    this.brightness = Brightness.light,
+  });
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -122,8 +136,8 @@ class _PaletteChoices extends StatelessWidget {
               children: [
                 ColorChoice(
                   name: palette.label,
-                  color: color(palette.colors),
-                  iconColor: iconColor?.call(palette.colors) ?? Colors.white,
+                  color: color(palette.shade(brightness)),
+                  iconColor: iconColor(palette.shade(brightness)),
                   selected: palette == current,
                   onTap: () => setting.choose(palette),
                 ),
@@ -132,6 +146,45 @@ class _PaletteChoices extends StatelessWidget {
                   child: Text(palette.label, style: const TextStyle(fontSize: 13)),
                 ),
               ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _ModeChoices extends StatelessWidget {
+  const _ModeChoices();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: ModeSetting.current,
+    builder: (context, current, _) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (mode, label) in const [
+          (ThemeMode.light, 'Light'),
+          (ThemeMode.dark, 'Dark'),
+          (ThemeMode.system, 'Match my computer'),
+        ])
+          ChoiceChip(
+            label: Text(label),
+            selected: mode == current,
+            onSelected: (_) => ModeSetting.choose(mode),
+            backgroundColor: context.colors.card,
+            selectedColor: context.colors.soft,
+            checkmarkColor: context.colors.accent,
+            labelStyle: TextStyle(
+              fontFamily: 'Nunito',
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+              color: context.colors.ink,
+            ),
+            shape: const StadiumBorder(),
+            side: BorderSide(
+              color: mode == current ? context.colors.accent : context.colors.line,
+              width: 2,
             ),
           ),
       ],

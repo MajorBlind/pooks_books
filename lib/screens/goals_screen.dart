@@ -9,7 +9,9 @@ import '../models/book.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
+import '../widgets/empty_shelf.dart';
 import '../widgets/meter.dart';
+import '../widgets/panel.dart';
 import 'book_screen.dart';
 
 class GoalsScreen extends StatefulWidget {
@@ -70,6 +72,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (_loadError == null) ...[
+                const EmptyShelf(width: 280),
+                const SizedBox(height: 20),
+              ],
               Text(
                 _loadError == null
                     ? 'Add some books to see your progress!'
@@ -186,14 +192,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     showTitle: false,
   );
 
-  Widget _buildCard(String title, Widget child) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(28),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(28),
-      border: Border.all(color: context.colors.line, width: 2),
-    ),
+  Widget _buildCard(String title, Widget child) => Panel(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

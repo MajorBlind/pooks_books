@@ -17,6 +17,7 @@ import '../widgets/book_shelf.dart';
 import '../widgets/color_swatches.dart';
 import '../widgets/exit_guard.dart';
 import '../widgets/key_commands.dart';
+import '../widgets/panel.dart';
 
 const _formName = 'book form';
 
@@ -366,7 +367,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
             children: [
               ColorChoice(
                 name: 'Automatic',
-                color: Colors.white,
+                color: context.colors.card,
                 iconColor: context.colors.ink,
                 icon: Icons.auto_awesome,
                 selected: _coverColor == null,
@@ -456,7 +457,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                 _buildIconRow(
                   label: 'Spice',
                   icon: Icons.local_fire_department,
-                  color: AppColors.flame,
+                  color: context.colors.flame,
                   value: _spiceRating,
                   onChanged: (v) => setState(() => _spiceRating = v),
                 ),
@@ -527,7 +528,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
                       InputChip(
                         label: Text(name),
                         labelStyle: _chipText,
-                        backgroundColor: AppColors.sage,
+                        backgroundColor: context.colors.sage,
                         side: BorderSide.none,
                         shape: const StadiumBorder(),
                         onDeleted: () => setState(() => _characters.remove(name)),
@@ -544,7 +545,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: Colors.red.shade800),
+              style: TextButton.styleFrom(foregroundColor: context.colors.danger),
               onPressed: _confirmDelete,
               icon: const Icon(Icons.delete_outline),
               label: const Text('Delete'),
@@ -561,31 +562,13 @@ class _AddBookScreenState extends State<AddBookScreen>{
     color: context.colors.ink,
   );
 
-  InputDecoration _field({String? label, String? hint}) {
-    OutlineInputBorder border(Color color) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide(color: color, width: 2),
-    );
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      hintStyle: TextStyle(color: context.colors.muted),
-      filled: true,
-      fillColor: context.colors.page,
-      enabledBorder: border(context.colors.line),
-      focusedBorder: border(context.colors.accent),
-    );
-  }
+  InputDecoration _field({String? label, String? hint}) =>
+      roundedField(context, label: label, hint: hint);
 
   Widget _buildPanel(List<Widget> children) {
-    return Container(
+    return Panel(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: context.colors.line, width: 2),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -619,7 +602,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
       label: Text(label),
       labelStyle: _chipText,
       selected: selected,
-      backgroundColor: Colors.white,
+      backgroundColor: context.colors.card,
       selectedColor: context.colors.soft,
       checkmarkColor: context.colors.accent,
       shape: const StadiumBorder(),
@@ -890,7 +873,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red.shade800),
+            style: TextButton.styleFrom(foregroundColor: context.colors.danger),
             child: const Text('Discard'),
           ),
         ],
@@ -912,7 +895,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: context.colors.danger),
            child: const Text('Delete'),
          ),
        ],

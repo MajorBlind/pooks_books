@@ -27,18 +27,22 @@ double _contrast(Color a, Color b) {
 void main() {
   test('text is readable in every palette and on every cover', () {
     for (final palette in AppPalette.values) {
-      final c = palette.colors;
-      for (final (text, background) in [
-        (Colors.white, c.accent),
-        (c.accent, c.page),
-        (c.ink, c.bright),
-        (c.ink, c.soft),
-        (c.ink, AppColors.sage),
-        (c.muted, c.page),
-        (c.muted, Colors.white),
-        (c.muted, AppColors.cream),
-      ]) {
-        expect(_contrast(text, background), greaterThan(4.5), reason: palette.name);
+      for (final brightness in Brightness.values) {
+        final c = palette.shade(brightness);
+        for (final (text, background) in [
+          (c.onAccent, c.accent),
+          for (final back in [c.bright, c.soft, c.sage, c.page, c.card, c.side])
+            (c.ink, back),
+          for (final back in [c.page, c.card, c.side]) (c.muted, back),
+          for (final back in [c.page, c.card]) (c.accent, back),
+          for (final back in [c.page, c.card]) (c.danger, back),
+        ]) {
+          expect(
+            _contrast(text, background),
+            greaterThan(4.5),
+            reason: '${palette.name} ${brightness.name}',
+          );
+        }
       }
     }
     for (final color in CoverColor.values) {
@@ -160,6 +164,44 @@ void main() {
     PaletteSetting.app.current.value = AppPalette.rose;
     await PaletteSetting.app.load();
     expect(PaletteSetting.app.current.value, AppPalette.ocean);
+  });
+
+  testWidgets('light or dark follows the computer until one is chosen', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => ModeSetting.current.value = ThemeMode.system);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await ModeSetting.load();
+    expect(ModeSetting.current.value, ThemeMode.system);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpWidget(
+      ValueListenableBuilder(
+        valueListenable: ModeSetting.current,
+        builder: (context, mode, home) => MaterialApp(
+          theme: buildTheme(),
+          darkTheme: buildTheme(AppPalette.rose, Brightness.dark),
+          themeMode: mode,
+          home: home,
+        ),
+        child: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showPalettePicker(context),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    Color page() => tester.element(find.text('Open')).colors.page;
+    expect(page(), AppPalette.rose.dark.page);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(page(), AppPalette.rose.colors.page);
+
+    ModeSetting.current.value = ThemeMode.system;
+    await ModeSetting.load();
+    expect(ModeSetting.current.value, ThemeMode.light);
   });
 
   test('an unknown saved palette falls back to the usual one', () async {

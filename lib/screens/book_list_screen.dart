@@ -8,6 +8,7 @@ import '../models/library_view.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
+import '../widgets/empty_shelf.dart';
 import '../widgets/filter_box.dart';
 import '../widgets/key_commands.dart';
 import 'add_book_screen.dart';
@@ -132,10 +133,7 @@ class _BookListScreenState extends State<BookListScreen> {
               TextButton(onPressed: _loadBooks, child: const Text('Try again')),
             )
           : _books.isEmpty
-          ? _buildMessage(
-              'Your shelves are empty. Add your first book!',
-              _buildAddButton(),
-            )
+          ? _buildEmpty()
           : LayoutBuilder(
               builder: (context, constraints) =>
                   _buildLibrary(constraints.maxWidth - 80),
@@ -152,6 +150,31 @@ class _BookListScreenState extends State<BookListScreen> {
           Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
           const SizedBox(height: 16),
           button,
+        ],
+      ),
+    ),
+  );
+
+  Widget _buildEmpty() => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        children: [
+          const EmptyShelf(),
+          const SizedBox(height: 28),
+          Text(
+            'Your shelves are empty',
+            textAlign: TextAlign.center,
+            style: heading(30),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Add your first book and give the plant some company.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 18, color: context.colors.muted),
+          ),
+          const SizedBox(height: 24),
+          _buildAddButton(),
         ],
       ),
     ),
@@ -236,7 +259,7 @@ class _BookListScreenState extends State<BookListScreen> {
                       ),
                 suffixIconConstraints: const BoxConstraints(minHeight: 0),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: context.colors.card,
                 contentPadding: EdgeInsets.zero,
                 enabledBorder: _searchBorder(context.colors.line),
                 focusedBorder: _searchBorder(context.colors.accent),

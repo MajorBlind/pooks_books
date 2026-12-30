@@ -31,6 +31,14 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         let png = call.arguments as? FlutterStandardTypedData
         NSApp.applicationIconImage = png.flatMap { NSImage(data: $0.data) }
         result(nil)
+      case "setAppearance":
+        // Nil follows the computer
+        switch call.arguments as? String {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }

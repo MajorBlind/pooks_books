@@ -216,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
     VoidCallback? onTap,
   }) {
     final selected = index == _selected;
-    final color = selected ? Colors.white : context.colors.ink;
+    final color = selected ? context.colors.onAccent : context.colors.ink;
     return Semantics(
       selected: selected,
       child: Material(

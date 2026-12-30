@@ -45,6 +45,12 @@ class BookLook {
   }
 }
 
+// A faint edge, so the darkest covers can be seen in dark mode
+BoxBorder? darkModeEdge(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? Border.all(color: const Color(0x2EFFFFFF))
+    : null;
+
 // A book's cover, or a drawn one when it has none or it can't be loaded
 class BookCover extends StatelessWidget {
   final Book book;
@@ -56,11 +62,21 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cover = DecoratedBox(
-      decoration: const BoxDecoration(
+    final cover = Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: _corners,
+        border: darkModeEdge(context),
+      ),
+      decoration: BoxDecoration(
         borderRadius: _corners,
         boxShadow: [
-          BoxShadow(color: Color(0x385A1E32), blurRadius: 14, offset: Offset(0, 6)),
+          BoxShadow(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0x80000000)
+                : const Color(0x385A1E32),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
       child: ClipRRect(

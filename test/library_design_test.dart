@@ -12,6 +12,7 @@ import 'package:pooks_rev/screens/goals_screen.dart';
 import 'package:pooks_rev/theme.dart';
 import 'package:pooks_rev/widgets/book_cover.dart';
 import 'package:pooks_rev/widgets/book_shelf.dart';
+import 'package:pooks_rev/widgets/empty_shelf.dart';
 
 final _shelf = [
   for (final (i, title) in ['Emma', 'Dune', 'Persuasion', 'Jane Eyre'].indexed)
@@ -139,6 +140,8 @@ void main() {
       await tester.runAsync(() async {
         folder = await Directory.systemTemp.createTemp('pooks_design');
         library = DatabaseHelper.inFolder(folder.path);
+        // Opening it later, outside real time, would never finish
+        await library.database;
         for (final book in books) {
           await library.insertBook(book);
         }
@@ -153,6 +156,21 @@ void main() {
 
     Book book(String title, ReadingStatus status, {double? rating, String? notes}) =>
         Book(title: title, author: 'Jane Austen', status: status, rating: rating, notes: notes);
+
+    testWidgets('an empty library shows a shelf on both pages', (tester) async {
+      await show(tester, () => BookListScreen(library: library), []);
+      expect(find.byType(EmptyShelf), findsOneWidget);
+      expect(find.text('Add a book'), findsOneWidget);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(AppPalette.rose, Brightness.dark),
+          home: GoalsScreen(library: library),
+        ),
+      );
+      await _settle(tester);
+      expect(find.byType(EmptyShelf), findsOneWidget);
+      expect(find.text('Add some books to see your progress!'), findsOneWidget);
+    });
 
     testWidgets('search narrows the shelves', (tester) async {
       await show(tester, () => BookListScreen(library: library), [
