@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooks_rev/models/book.dart';
@@ -23,6 +23,11 @@ double _contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return (max(x, y) + 0.05) / (min(x, y) + 0.05);
 }
+
+// Flutter's own finder doesn't know the Tooltip in material_ui when it's hidden
+// from screen readers, as the color choices' are
+Finder _tooltip(String name) =>
+    find.byWidgetPredicate((w) => w is Tooltip && w.message == name);
 
 void main() {
   test('text is readable in every palette and on every cover', () {
@@ -107,22 +112,22 @@ void main() {
     bool canLeave() => tester.widget<PopScope>(find.byWidgetPredicate((w) => w is PopScope)).canPop;
     final before = look().background;
 
-    await tester.tap(find.byTooltip('Navy'));
+    await tester.tap(_tooltip('Navy'));
     await tester.pumpAndSettle();
     expect(look().background, CoverColor.navy.background);
     // The spine beside the cover matches, and shows the rating once read
     BookSpine spine() => tester.widget(find.byType(BookSpine));
     expect(spine().look.background, CoverColor.navy.background);
     await tester.tap(find.text('Read'));
-    await tester.tap(find.byTooltip('Rating: 4 of 5'));
+    await tester.tap(_tooltip('Rating: 4 of 5'));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(BookSpine), matching: find.text('4')), findsOneWidget);
     await tester.tap(find.text('Want to read'));
-    await tester.tap(find.byTooltip('Rating: 4 of 5'));
+    await tester.tap(_tooltip('Rating: 4 of 5'));
     await tester.pumpAndSettle();
     expect(canLeave(), isFalse);
 
-    await tester.tap(find.byTooltip('Automatic'));
+    await tester.tap(_tooltip('Automatic'));
     await tester.pumpAndSettle();
     expect(look().background, before);
     expect(canLeave(), isTrue);
@@ -154,7 +159,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Half a thought');
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Ocean').first);
+    await tester.tap(_tooltip('Ocean').first);
     await tester.pumpAndSettle();
     expect(tester.element(find.text('Open')).colors.accent, AppPalette.ocean.colors.accent);
     await tester.tap(find.text('Done'));
@@ -238,7 +243,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     Future<void> choose(String name) async {
-      await tester.tap(find.byTooltip(name).last);
+      await tester.tap(_tooltip(name).last);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await tester.pumpAndSettle();
     }

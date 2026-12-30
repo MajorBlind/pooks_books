@@ -38,7 +38,7 @@ dependencies:
   # For API of OpenLibrary when fetching book covers
   http: ^1.2.2
   # Charting package for donut/pie chart for goal visualizer
-  fl_chart: ^0.69.0
+  fl_chart: ^1.3.2
   # Way to store small settings-style values (e.g. reading goal = 30 books) without needing full database
   shared_preferences: ^2.3.2
   # For shipping updates to user, with the part that does the work on each platform
@@ -47,16 +47,15 @@ dependencies:
   auto_updater_winsparkle: ^1.0.0 # Windows
   # Reliably finds macOS's real 'Application Support' folder
   path_provider: ^2.1.4
-  
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+
   uuid: ^4.7.0
   supabase_flutter: ^2.18.6
   file_selector: ^1.1.0
   image: ^4.15.1
   # Packs a backup's list of books and pictures into one file
   archive: ^4.8.3
+  # Buttons, menus and boxes, which used to be part of Flutter itself
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:
@@ -79,6 +78,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Keeps Mac releases working on Intel Macs, whatever Flutter's default becomes
+  config:
+    enable-macos-arm64-only: false
 
   assets:
     # The fonts' licences have to be included with the app

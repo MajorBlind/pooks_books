@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // The colors that change with the user's choice
 class AppColors extends ThemeExtension<AppColors> {
@@ -331,6 +331,7 @@ ThemeData buildTheme([
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: colors.card,
+      barrierColor: Colors.black54,
       titleTextStyle: heading(22).copyWith(color: colors.ink),
     ),
   );

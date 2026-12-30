@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
 import 'services/auto_sync.dart';
