@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../models/book.dart';
+import '../models/series.dart';
 import '../services/picture_store.dart';
 import '../theme.dart';
 import 'book_cover.dart';
@@ -13,31 +14,68 @@ const _gap = 3.0;
 // Extra room on each side of a turned book, so it doesn't touch its neighbours
 const _turnedSpace = 12.0;
 const _sidePadding = 20.0;
+// Sets a labelled series apart from the books around it
+const _seriesSpace = 14.0;
 const _turnTime = Duration(milliseconds: 450);
 
 // Splits books into shelves that fit the width, leaving room on each one for a
-// book to turn its cover around
-List<List<Book>> packShelves(List<Book> books, double width) {
+// book to turn its cover around. The books of each series in [together] must be
+// side by side, and stay on one shelf when they fit.
+List<List<Book>> packShelves(
+  List<Book> books,
+  double width, {
+  Set<String> together = const {},
+}) {
+  final room = width - _sidePadding * 2;
+  double turnedWidth(Book book) => BookLook.of(book).coverWidth + _turnedSpace * 2;
+  double spine(Book book) => BookLook.of(book).thickness + _gap;
+
+  // What each series needs, to keep it on one shelf
+  final spines = <String, double>{};
+  final turns = <String, double>{};
+  for (final book in books) {
+    if (_labelled(book, together) case final key?) {
+      spines[key] = (spines[key] ?? 0) + spine(book);
+      turns[key] = max(turns[key] ?? 0, turnedWidth(book));
+    }
+  }
+
   final shelves = <List<Book>>[];
   var used = 0.0;
   var widestTurn = 0.0;
   for (final book in books) {
-    final look = BookLook.of(book);
-    final spine = look.thickness + _gap;
-    final turnedWidth = look.coverWidth + _turnedSpace * 2;
-    final turn = max(widestTurn, turnedWidth);
-    if (shelves.isEmpty || used + spine + turn > width - _sidePadding * 2) {
+    final key = _labelled(book, together);
+    final space = shelves.isEmpty
+        ? 0.0
+        : _spaceBetween(shelves.last.last, book, together);
+    bool fits(double spines, double turn) =>
+        used + space + spines + max(widestTurn, turn) <= room;
+
+    final startsSeries = key != null &&
+        (shelves.isEmpty || _labelled(shelves.last.last, together) != key);
+    final movesWhole = startsSeries &&
+        !fits(spines[key]!, turns[key]!) &&
+        spines[key]! + turns[key]! <= room;
+
+    if (shelves.isEmpty || movesWhole || !fits(spine(book), turnedWidth(book))) {
       shelves.add([book]);
-      used = spine;
-      widestTurn = turnedWidth;
+      used = spine(book);
+      widestTurn = turnedWidth(book);
     } else {
       shelves.last.add(book);
-      used += spine;
-      widestTurn = turn;
+      used += space + spine(book);
+      widestTurn = max(widestTurn, turnedWidth(book));
     }
   }
   return shelves;
 }
+
+// The series whose label this book stands above, if any
+String? _labelled(Book book, Set<String> together) =>
+    together.contains(book.seriesKey) ? book.seriesKey : null;
+
+double _spaceBetween(Book left, Book right, Set<String> together) =>
+    _labelled(left, together) == _labelled(right, together) ? 0 : _seriesSpace;
 
 // One shelf of books with their spines facing out. Pointing at a book slides
 // it out and turns it to its cover.
@@ -46,7 +84,15 @@ class BookShelf extends StatefulWidget {
   // Completes when the user comes back to the shelf
   final Future<void> Function(Book book) onOpen;
 
-  const BookShelf({super.key, required this.books, required this.onOpen});
+  // The series that are kept side by side and named on the shelf's edge
+  final Set<String> together;
+
+  const BookShelf({
+    super.key,
+    required this.books,
+    required this.onOpen,
+    this.together = const {},
+  });
 
   @override
   State<BookShelf> createState() => _BookShelfState();
@@ -85,15 +131,23 @@ class _BookShelfState extends State<BookShelf> {
   // they move would make the turned book flicker.
   Book? _bookAt(double x) {
     var left = _sidePadding;
-    for (final book in widget.books) {
-      final look = BookLook.of(book);
-      left += _gap +
-          (book.id == _turned
-              ? look.coverWidth + _turnedSpace * 2
-              : look.thickness);
+    for (final (i, book) in widget.books.indexed) {
+      left += _spaceBefore(i) + _widthOf(book);
       if (x < left) return book;
     }
     return null;
+  }
+
+  double _spaceBefore(int i) => i == 0
+      ? 0
+      : _spaceBetween(widget.books[i - 1], widget.books[i], widget.together);
+
+  double _widthOf(Book book) {
+    final look = BookLook.of(book);
+    return _gap +
+        (book.id == _turned
+            ? look.coverWidth + _turnedSpace * 2
+            : look.thickness);
   }
 
   void _point(double x) {
@@ -143,7 +197,10 @@ class _BookShelfState extends State<BookShelf> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [for (final book in widget.books) _buildBook(book)],
+                    children: [
+                      for (final (i, book) in widget.books.indexed)
+                        _buildBook(book, _spaceBefore(i)),
+                    ],
                   ),
                 ),
               ),
@@ -157,17 +214,62 @@ class _BookShelfState extends State<BookShelf> {
             borderRadius: BorderRadius.circular(7),
           ),
         ),
+        if (widget.books.any((b) => _labelled(b, widget.together) != null))
+          _buildLabels(),
       ],
     );
   }
 
-  Widget _buildBook(Book book) {
+  // The name of each series, hanging from the shelf under its books. They move
+  // along with the books when one is turned.
+  Widget _buildLabels() {
+    final labels = <({double space, double width, String? name})>[];
+    for (final (i, book) in widget.books.indexed) {
+      final name = _labelled(book, widget.together) == null ? null : book.series;
+      if (i > 0 && _spaceBefore(i) == 0) {
+        final last = labels.removeLast();
+        labels.add((
+          space: last.space,
+          width: last.width + _widthOf(book),
+          name: last.name,
+        ));
+      } else {
+        labels.add((space: _spaceBefore(i), width: _widthOf(book), name: name));
+      }
+    }
+    final time = MediaQuery.disableAnimationsOf(context) ? Duration.zero : _turnTime;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: _sidePadding),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (:space, :width, :name) in labels)
+              AnimatedContainer(
+                duration: time,
+                width: space + width,
+                padding: EdgeInsets.only(left: space, right: _gap),
+                child: name == null ? null : _SeriesLabel(name),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBook(Book book, double space) {
     return Padding(
       key: ValueKey(book.id),
-      padding: const EdgeInsets.only(right: _gap),
+      padding: EdgeInsets.only(left: space, right: _gap),
       child: Semantics(
         button: true,
-        label: '${book.title} by ${book.author}',
+        label: [
+          '${book.title} by ${book.author}',
+          ?book.seriesLabel,
+        ].join(', '),
         excludeSemantics: true,
         onTap: () => _open(book),
         child: FocusableActionDetector(
@@ -195,6 +297,36 @@ class _BookShelfState extends State<BookShelf> {
       ),
     );
   }
+}
+
+class _SeriesLabel extends StatelessWidget {
+  final String name;
+
+  const _SeriesLabel(this.name);
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: name,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(4, 3, 4, 5),
+      decoration: BoxDecoration(
+        color: context.colors.soft,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+      ),
+      child: Text(
+        name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 12.5,
+          height: 1.2,
+          fontWeight: FontWeight.w800,
+          color: context.colors.ink,
+        ),
+      ),
+    ),
+  );
 }
 
 // A book at one moment of its turn: 0 is spine out, 1 is facing the reader
@@ -293,7 +425,26 @@ class BookSpine extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const SizedBox(height: 12),
+          // The number goes in the top edge, to leave the title its room
+          if (book.seriesNumber case final number? when book.seriesKey != null)
+            Container(
+              height: 23,
+              padding: const EdgeInsets.fromLTRB(3, 4, 3, 1),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '#${bookNumber(number)}',
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    color: look.text,
+                  ),
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: 12),
           band,
           Expanded(
             child: Padding(

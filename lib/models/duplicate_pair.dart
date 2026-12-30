@@ -1,4 +1,5 @@
 import 'book.dart';
+import 'series.dart';
 
 enum DuplicateChoice { combineKeepingHere, combineKeepingOnline, keepBoth }
 
@@ -31,6 +32,7 @@ class DuplicatePair {
   List<({String label, String here, String online})> get differences => [
     for (final (label, a, b) in [
       ('Series', _filled(here.series), _filled(online.series)),
+      ('Book #', _number(here), _number(online)),
       ('Status', _status(here.status), _status(online.status)),
       ('Started', _date(here.startDate), _date(online.startDate)),
       ('Finished', _date(here.finishDate), _date(online.finishDate)),
@@ -53,11 +55,15 @@ class DuplicatePair {
   // and differing written text is kept in full, one after the other.
   Book combine({required bool keepHere}) {
     final (first, second) = keepHere ? (here, online) : (online, here);
+    // A number only means something in its own series
+    final sameSeries =
+        first.seriesKey == null || first.seriesKey == second.seriesKey;
     return Book(
       id: online.id,
       title: first.title,
       author: first.author,
       series: _filled(first.series) ?? second.series,
+      seriesNumber: first.seriesNumber ?? (sameSeries ? second.seriesNumber : null),
       status: first.status,
       startDate: first.startDate ?? second.startDate,
       finishDate: first.finishDate ?? second.finishDate,
@@ -92,6 +98,9 @@ class DuplicatePair {
 
   static String? _date(DateTime? date) =>
       date == null ? null : '${date.month}/${date.day}/${date.year}';
+
+  static String? _number(Book book) =>
+      book.seriesNumber == null ? null : bookNumber(book.seriesNumber!);
 
   static String? _score(num? score) => score == null ? null : '${score.toInt()}/5';
 

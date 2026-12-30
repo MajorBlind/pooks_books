@@ -5,6 +5,7 @@ import '../database/database_helper.dart';
 import '../dates.dart';
 import '../models/book.dart';
 import '../models/library_view.dart';
+import '../models/series.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
@@ -15,6 +16,7 @@ import 'add_book_screen.dart';
 import 'book_screen.dart';
 
 const _sortKey = 'librarySort';
+const _togetherKey = 'keepSeriesTogether';
 
 class BookListScreen extends StatefulWidget {
   // Tests pass their own; the app uses the shared one
@@ -38,6 +40,7 @@ class _BookListScreenState extends State<BookListScreen> {
   bool _isLoading = true;
   Object? _loadError;
   BookSort _sort = BookSort.added;
+  bool _seriesTogether = true;
   BookFilter _filter = const BookFilter();
 
   @override
@@ -61,9 +64,14 @@ class _BookListScreenState extends State<BookListScreen> {
 
   Future<void> _loadSort() async {
     try {
-      final name = (await SharedPreferences.getInstance()).getString(_sortKey);
-      final sort = BookSort.values.asNameMap()[name];
-      if (sort != null && mounted) setState(() => _sort = sort);
+      final saved = await SharedPreferences.getInstance();
+      final sort = BookSort.values.asNameMap()[saved.getString(_sortKey)];
+      final together = saved.getBool(_togetherKey);
+      if (!mounted) return;
+      setState(() {
+        _sort = sort ?? _sort;
+        _seriesTogether = together ?? _seriesTogether;
+      });
     } catch (e) {
       debugPrint('Could not read how to sort: $e');
     }
@@ -73,6 +81,16 @@ class _BookListScreenState extends State<BookListScreen> {
     setState(() => _sort = sort);
     try {
       await (await SharedPreferences.getInstance()).setString(_sortKey, sort.name);
+    } catch (e) {
+      debugPrint('Could not save how to sort: $e');
+    }
+  }
+
+  Future<void> _toggleSeries() async {
+    setState(() => _seriesTogether = !_seriesTogether);
+    try {
+      await (await SharedPreferences.getInstance())
+          .setBool(_togetherKey, _seriesTogether);
     } catch (e) {
       debugPrint('Could not save how to sort: $e');
     }
@@ -117,7 +135,7 @@ class _BookListScreenState extends State<BookListScreen> {
   bool _matches(Book book) {
     if (!_filter.matches(book)) return false;
     final search = _searchController.text.trim().toLowerCase();
-    return '${book.title}\n${book.author}\n${book.series ?? ''}'
+    return '${book.title}\n${book.author}\n${book.seriesLabel ?? ''}'
         .toLowerCase()
         .contains(search);
   }
@@ -302,6 +320,12 @@ class _BookListScreenState extends State<BookListScreen> {
           checked: sort == _sort,
           child: Text(sort.label),
         ),
+      const PopupMenuDivider(),
+      CheckedPopupMenuItem(
+        checked: _seriesTogether,
+        onTap: _toggleSeries,
+        child: const Text('Keep series together'),
+      ),
     ],
   );
 
@@ -403,7 +427,10 @@ class _BookListScreenState extends State<BookListScreen> {
     ),
   );
 
-  List<Widget> _buildShelves(String label, List<Book> books, double width) => [
+  List<Widget> _buildShelves(String label, List<Book> sorted, double width) {
+    final books = _seriesTogether ? keepSeriesTogether(sorted) : sorted;
+    final together = _seriesTogether ? sharedSeries(books) : const <String>{};
+    return [
     if (books.isNotEmpty)
       Padding(
         padding: const EdgeInsets.only(top: 32),
@@ -425,11 +452,13 @@ class _BookListScreenState extends State<BookListScreen> {
           ),
         ),
       ),
-    for (final shelf in packShelves(books, width))
+    for (final shelf in packShelves(books, width, together: together))
       BookShelf(
         key: ValueKey('$label ${shelf.first.id}'),
         books: shelf,
+        together: together,
         onOpen: _open,
       ),
-  ];
+    ];
+  }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../database/database_helper.dart';
 import '../dates.dart';
 import '../models/book.dart';
+import '../models/series.dart';
 import '../theme.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
@@ -37,6 +38,8 @@ class BookScreen extends StatefulWidget {
 
 class _BookScreenState extends State<BookScreen> {
   late Book _book = widget.book;
+  // Every book in the same series, this one included
+  List<Book> _series = [];
   bool _isUpdating = false;
 
   @override
@@ -44,7 +47,23 @@ class _BookScreenState extends State<BookScreen> {
     super.initState();
     widget.library.revision.addListener(_reload);
     widget.library.localEdits.addListener(_reload);
+    if (_book.seriesKey != null) _loadSeries();
   }
+
+  Future<void> _loadSeries() async {
+    try {
+      final books = await widget.library.getAllBooks();
+      if (mounted) setState(() => _series = _seriesIn(books));
+    } catch (_) {
+      // The rest of the page still works without it
+    }
+  }
+
+  List<Book> _seriesIn(List<Book> books) => _book.seriesKey == null
+      ? []
+      : inSeriesOrder(
+          books.where((b) => b.seriesKey == _book.seriesKey).toList(),
+        );
 
   @override
   void dispose() {
@@ -63,7 +82,10 @@ class _BookScreenState extends State<BookScreen> {
     if (!mounted) return;
     final latest = books.where((b) => b.id == _book.id).firstOrNull;
     if (latest != null) {
-      setState(() => _book = latest);
+      setState(() {
+        _book = latest;
+        _series = _seriesIn(books);
+      });
     } else if (ModalRoute.of(context)?.isCurrent ?? false) {
       // Deleted here or on another device
       Navigator.pop(context);
@@ -191,12 +213,13 @@ class _BookScreenState extends State<BookScreen> {
     );
   }
 
+  static String _statusOf(Book book) => switch (book.status) {
+    ReadingStatus.wantToRead => 'Want to read',
+    ReadingStatus.reading => 'Reading',
+    ReadingStatus.read => 'Read',
+  };
+
   Widget _buildFacts() {
-    final status = switch (_book.status) {
-      ReadingStatus.wantToRead => 'Want to read',
-      ReadingStatus.reading => 'Reading',
-      ReadingStatus.read => 'Read',
-    };
     return Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -210,9 +233,12 @@ class _BookScreenState extends State<BookScreen> {
             _buildNextStep(),
             const SizedBox(height: 24),
           ],
-          _buildFact('Status', Text(status, style: _factStyle)),
-          if (_book.series case final series? when series.isNotEmpty)
-            _buildFact('Series', Text(series, style: _factStyle)),
+          _buildFact('Status', Text(_statusOf(_book), style: _factStyle)),
+          if (_book.seriesLabel case final series?)
+            _buildFact(
+              'Series',
+              Text(series, textAlign: TextAlign.end, style: _factStyle),
+            ),
           if (_book.startDate case final date?)
             _buildFact('Started', Text(friendlyDate(date), style: _factStyle)),
           if (_book.finishDate case final date?)
@@ -317,8 +343,57 @@ class _BookScreenState extends State<BookScreen> {
               child: const Text('Write in your journal'),
             ),
           ],
+          if (_series.length > 1) ...[
+            const SizedBox(height: 28),
+            _buildSection('Books in this series', _buildSeries()),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildSeries() {
+    final numbered = _series.any((b) => b.seriesNumber != null);
+    return Column(
+      children: [
+        for (final book in _series)
+          Material(
+            color: book.id == _book.id ? context.colors.soft : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: book.id == _book.id
+                  ? null
+                  : () => openBook(context, book, widget.library),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    if (numbered)
+                      SizedBox(
+                        width: 48,
+                        child: Text(
+                          book.seriesNumber == null
+                              ? ''
+                              : '#${bookNumber(book.seriesNumber!)}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: context.colors.muted,
+                          ),
+                        ),
+                      ),
+                    Expanded(child: Text(book.title, style: _factStyle)),
+                    const SizedBox(width: 12),
+                    Text(
+                      _statusOf(book),
+                      style: TextStyle(fontSize: 15, color: context.colors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 

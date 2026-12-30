@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'cover_color.dart';
+import 'series.dart';
 
 enum ReadingStatus {wantToRead, reading, read}
 
@@ -9,6 +10,8 @@ class Book{
   final String title;
   final String author;
   final String? series;
+  // Where the book comes in its series, such as 2, or 2.5 for one in between
+  final double? seriesNumber;
   final ReadingStatus status;
   final DateTime? startDate;
   final DateTime? finishDate;
@@ -29,6 +32,7 @@ class Book{
     required this.title,
     required this.author,
     this.series,
+    this.seriesNumber,
     this.status = ReadingStatus.wantToRead,
     this.startDate,
     this.finishDate,
@@ -44,12 +48,27 @@ class Book{
     this.quote,
   });
 
+  // Capitals and stray spaces don't make a different series
+  String? get seriesKey {
+    final key = series?.trim().toLowerCase() ?? '';
+    return key.isEmpty ? null : key;
+  }
+
+  // Such as "Dune, book 2"
+  String? get seriesLabel => seriesKey == null
+    ? null
+    : seriesNumber == null
+    ? series
+    : '$series, book ${bookNumber(seriesNumber!)}';
+
   Map<String, dynamic> toMap(){
     return{
       'id': id,
       'title': title,
       'author': author,
-      'series': series,
+      'series': seriesKey == null || seriesNumber == null
+        ? series
+        : '${series!.trim()} #${bookNumber(seriesNumber!)}',
       'status': status.name,
       'startDate': startDate?.toIso8601String(),
       'finishDate': finishDate?.toIso8601String(),
@@ -76,11 +95,13 @@ class Book{
     final saved = (map['coverPath'] as String?)?.split(_colorMark);
     final path = saved?.first;
     final color = saved != null && saved.length > 1 ? saved.last : null;
+    final (series, seriesNumber) = readSeries(map['series'] as String?);
     return Book(
       id: map['id'] as int?,
       title: map['title'] as String,
       author: map['author'] as String,
-      series: map['series'] as String?,
+      series: series,
+      seriesNumber: seriesNumber,
       status: ReadingStatus.values.byName(map['status'] as String),
       startDate: map['startDate'] != null
         ? DateTime.parse(map['startDate'] as String)

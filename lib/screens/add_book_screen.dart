@@ -9,6 +9,8 @@ import '../database/database_helper.dart';
 import '../dates.dart';
 import '../models/book.dart';
 import '../models/cover_color.dart';
+import '../models/library_view.dart';
+import '../models/series.dart';
 import '../services/book_cover_service.dart';
 import '../services/picture_store.dart';
 import '../theme.dart';
@@ -63,6 +65,10 @@ class _AddBookScreenState extends State<AddBookScreen>{
   final _titleController = TextEditingController();
   final _authorController = TextEditingController();
   final _seriesController = TextEditingController();
+  final _numberController = TextEditingController();
+  final _seriesFocus = FocusNode();
+  // Series already in the library, to suggest while typing
+  List<String> _knownSeries = [];
   ReadingStatus _status = ReadingStatus.wantToRead;
   DateTime? _startDate;
   DateTime? _finishDate;
@@ -99,6 +105,9 @@ class _AddBookScreenState extends State<AddBookScreen>{
       _titleController.text = book.title;
       _authorController.text = book.author;
       _seriesController.text = book.series ?? '';
+      if (book.seriesNumber case final number?) {
+        _numberController.text = bookNumber(number);
+      }
       _status = book.status;
       _startDate = book.startDate;
       _finishDate = book.finishDate;
@@ -117,8 +126,25 @@ class _AddBookScreenState extends State<AddBookScreen>{
     _look = BookLook.of(_previewBook);
     _titleController.addListener(_updatePreview);
     _authorController.addListener(_updatePreview);
+    _seriesController.addListener(_updatePreview);
+    _numberController.addListener(_updatePreview);
+    _seriesFocus.addListener(_loadSeries);
     ExitGuard.forms.add(_unsavedBook);
   }
+
+  Future<void> _loadSeries() async {
+    if (!_seriesFocus.hasFocus) return;
+    try {
+      final books = await _library.getAllBooks();
+      _knownSeries = BookFilter.choices(books.map((b) => b.series));
+    } catch (_) {
+      // The series can still be typed in full
+    }
+  }
+
+  // Null when the box is empty or holds only a dot
+  double? get _seriesNumber =>
+      double.tryParse(_numberController.text.replaceFirst(RegExp(r'\.$'), ''));
 
   String? _unsavedBook() {
     if (_contents == _original) return null;
@@ -133,6 +159,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
       title: _titleController.text.trim(),
       author: _authorController.text.trim(),
       series: text(_seriesController),
+      seriesNumber: _seriesNumber,
       status: _status,
       startDate: _startDate,
       finishDate: _finishDate,
@@ -161,6 +188,8 @@ class _AddBookScreenState extends State<AddBookScreen>{
     return Book(
       title: title.isEmpty ? 'Your next book' : title,
       author: _authorController.text.trim(),
+      series: _seriesController.text,
+      seriesNumber: _seriesNumber,
       // The spine shows the rating of a book that's been read
       status: _status,
       rating: _rating == 0 ? null : _rating.toDouble(),
@@ -184,6 +213,8 @@ class _AddBookScreenState extends State<AddBookScreen>{
     _titleController.dispose();
     _authorController.dispose();
     _seriesController.dispose();
+    _numberController.dispose();
+    _seriesFocus.dispose();
     _customFeelingController.dispose();
     _summaryController.dispose();
     _quoteController.dispose();
@@ -199,6 +230,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
         _titleController,
         _authorController,
         _seriesController,
+        _numberController,
         _customFeelingController,
         _summaryController,
         _quoteController,
@@ -388,6 +420,51 @@ class _AddBookScreenState extends State<AddBookScreen>{
     );
   }
 
+  Widget _buildSeries() => Row(
+    children: [
+      Expanded(
+        child: Autocomplete<String>(
+          textEditingController: _seriesController,
+          focusNode: _seriesFocus,
+          optionsBuilder: (value) {
+            final typed = value.text.trim().toLowerCase();
+            if (typed.isEmpty) return const [];
+            return _knownSeries.where((name) {
+              final known = name.toLowerCase();
+              return known != typed && known.contains(typed);
+            });
+          },
+          fieldViewBuilder: (context, controller, focus, onSubmitted) =>
+              TextField(
+                controller: controller,
+                focusNode: focus,
+                textInputAction: TextInputAction.next,
+                decoration: _field(label: 'Series'),
+              ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      SizedBox(
+        width: 110,
+        child: TextField(
+          controller: _numberController,
+          // A number means nothing without a series, and wouldn't be saved
+          enabled: _seriesController.text.trim().isNotEmpty,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            TextInputFormatter.withFunction(
+              (old, typed) =>
+                  RegExp(r'^\d{0,3}(\.\d{0,2})?$').hasMatch(typed.text)
+                  ? typed
+                  : old,
+            ),
+          ],
+          decoration: _field(label: 'Book #'),
+        ),
+      ),
+    ],
+  );
+
   Widget _buildForm() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -403,10 +480,7 @@ class _AddBookScreenState extends State<AddBookScreen>{
             textInputAction: TextInputAction.next,
             decoration: _field(label: 'Author'),
           ),
-          TextField(
-            controller: _seriesController,
-            decoration: _field(label: 'Series'),
-          ),
+          _buildSeries(),
           _buildChips([
             for (final status in ReadingStatus.values)
               _buildChoice(
