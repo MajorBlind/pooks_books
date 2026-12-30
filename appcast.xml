@@ -5,6 +5,18 @@
         <description>Updates for Pooks' Books</description>
         <language>en</language>
         <item>
+            <title>Version 1.5.1</title>
+            <sparkle:version>10</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <pubDate>Wed, 30 Dec 2026 14:36:07 -0500</pubDate>
+            <enclosure url="https://github.com/MajorBlind/pooks_books/releases/download/V1.5.1/Pooks.Books.zip"
+                       sparkle:edSignature="79M30wBkTRBe1bv88VndpbKLC+Kuuf6KYeffptXnBks4ilVJavBm/iqUAcfHo6/ywukS8pXQvWQubFmDAtZwCw=="
+                       sparkle:os="macos"
+                       length="22720928"
+                       type="application/octet-stream" />
+        </item>
+        <item>
             <title>Version 1.5.0</title>
             <sparkle:version>9</sparkle:version>
             <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
