@@ -19,6 +19,7 @@ Pooks' Books is a personal reading journal — think of it as a diary for your b
 - **Sort, filter and shortcuts** — Find books by author, series, feeling or rating, and use the keyboard shortcuts shown beside each button
 - **Reading goals dashboard** — Set a goal for the year and watch it fill in, and see how much of your library you've read
 - **Auto-updates** — The app checks for and installs new versions on its own, so you're always on the latest release
+- **Backups** — Save your library to a file whenever you like, or have it backed up daily, weekly or monthly to a folder or drive you choose
 - **Works offline** — Your library is stored on your own computer, and no account is needed
 - **Optional sync** — Create a free account to keep the same library on all your computers. Changes sync automatically, and the newest edit of a book wins
 

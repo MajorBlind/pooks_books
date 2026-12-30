@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:auto_updater/auto_updater.dart';
 import 'screens/home_screen.dart';
+import 'services/auto_backup.dart';
 import 'services/auto_sync.dart';
 import 'services/palette_setting.dart';
 import 'services/picture_store.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
   matchWindowToMode();
   _startAutoUpdater();
   AutoSync.instance.start();
+  AutoBackup.instance.start();
 }
 
 // Runs after the app has launched so an updater failure can't block startup

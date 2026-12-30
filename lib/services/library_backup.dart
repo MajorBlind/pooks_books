@@ -26,6 +26,16 @@ class BackupError implements Exception {
   String toString() => message;
 }
 
+// A backup that's ready to be saved
+typedef NewBackup = ({
+  Uint8List bytes,
+  int books,
+  // How many of the user's own pictures aren't on this computer yet
+  int missingPictures,
+  // The same for two backups that hold the same things
+  String contents,
+});
+
 // Everything read from a backup file
 class LibraryBackup {
   final DateTime created;
@@ -34,8 +44,7 @@ class LibraryBackup {
 
   const LibraryBackup(this.created, this.library, this.pictures);
 
-  // Also tells how many of the user's own pictures aren't on this computer yet
-  static Future<({Uint8List bytes, int books, int missingPictures})> create(
+  static Future<NewBackup> create(
     DatabaseHelper library,
     PictureStore? store, {
     DateTime? now,
@@ -51,20 +60,26 @@ class LibraryBackup {
         pictures[name] = await file.readAsBytes();
       }
     }
-    final list = jsonEncode({
-      'format': _format,
-      'version': _version,
-      'created': (now ?? DateTime.now()).toUtc().toIso8601String(),
+    final saved = {
       'books': copy.books,
       'goals': [
         for (final (:year, :goal, :updatedAt) in copy.goals)
           {'year': year, 'goal': goal, 'updatedAt': updatedAt},
       ],
+    };
+    final list = jsonEncode({
+      'format': _format,
+      'version': _version,
+      'created': (now ?? DateTime.now()).toUtc().toIso8601String(),
+      ...saved,
     });
+    // A picture never changes, so its name is enough
+    final everything = utf8.encode(jsonEncode([saved, ...pictures.keys]));
     return (
       bytes: await compute(_pack, (list, pictures)),
       books: copy.books.length,
       missingPictures: names.length - pictures.length,
+      contents: '${everything.length}-${getCrc32(everything)}',
     );
   }
 

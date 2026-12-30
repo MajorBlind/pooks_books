@@ -7,10 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/database_helper.dart';
 import '../dates.dart';
+import '../services/auto_backup.dart';
 import '../services/library_backup.dart';
 import '../services/picture_store.dart';
 import '../services/spreadsheet.dart';
 import '../theme.dart';
+import 'choice_pills.dart';
 import 'panel.dart';
 
 const _lastBackupKey = 'lastBackup';
@@ -28,7 +30,7 @@ const _spreadsheets = XTypeGroup(
   uniformTypeIdentifiers: ['public.comma-separated-values-text'],
 );
 
-// Asks the user about files. Both give null when the user cancels.
+// Asks the user about files. Gives null when the user cancels.
 class FilePicker {
   const FilePicker();
 
@@ -46,6 +48,20 @@ class FilePicker {
 
   Future<Uint8List?> openBackup() async =>
       (await openFile(acceptedTypeGroups: const [_backups]))?.readAsBytes();
+
+  Future<String?> chooseFolder() => getDirectoryPath(
+    confirmButtonText: 'Back up here',
+    canCreateDirectories: true,
+  );
+
+  Future<void> showFolder(String path) async {
+    final program = Platform.isMacOS
+        ? 'open'
+        : Platform.isWindows
+        ? 'explorer'
+        : 'xdg-open';
+    await Process.run(program, [path]);
+  }
 }
 
 // Saves the library to a file, and brings back what's missing from one
@@ -53,6 +69,7 @@ class BackupPanel extends StatefulWidget {
   // Tests pass their own; the app uses the shared ones
   final DatabaseHelper? library;
   final PictureStore? pictures;
+  final AutoBackup? automatic;
   final FilePicker picker;
   // Brings in the latest online books. Null while signed out.
   final Future<void> Function()? syncFirst;
@@ -61,6 +78,7 @@ class BackupPanel extends StatefulWidget {
     super.key,
     this.library,
     this.pictures,
+    this.automatic,
     this.picker = const FilePicker(),
     this.syncFirst,
   });
@@ -72,6 +90,8 @@ class BackupPanel extends StatefulWidget {
 class _BackupPanelState extends State<BackupPanel> {
   DatabaseHelper get _library => widget.library ?? DatabaseHelper.instance;
   PictureStore? get _pictures => widget.pictures ?? PictureStore.shared;
+
+  AutoBackup get _automatic => widget.automatic ?? AutoBackup.instance;
 
   DateTime? _lastBackup;
   bool _busy = false;
@@ -233,6 +253,95 @@ class _BackupPanelState extends State<BackupPanel> {
     return confirmed == true;
   }
 
+  static DateTime? _newest(DateTime? a, DateTime? b) =>
+      a == null || (b != null && b.isAfter(a)) ? b : a;
+
+  Future<String?> _changeFolder() async {
+    final path = await widget.picker.chooseFolder();
+    if (path != null) await _automatic.setFolder(path);
+    return null;
+  }
+
+  Future<String?> _openFolder() async {
+    final path = _automatic.folderInUse;
+    if (!await Directory(path).exists()) {
+      return 'There is nothing in the backup folder yet.';
+    }
+    await widget.picker.showFolder(path);
+    return null;
+  }
+
+  Widget _buildAutomatic(TextStyle quiet) {
+    final auto = _automatic;
+    final on = auto.frequency != BackupFrequency.off;
+    final idle = !_busy && !auto.running;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Automatic backups', style: heading(20)),
+        const SizedBox(height: 8),
+        Text(
+          "Made while the app is open. If one is missed, it's made the next "
+          'time you open the app. The newest 10 are kept.',
+          style: quiet,
+        ),
+        const SizedBox(height: 14),
+        ChoicePills(
+          choices: [for (final f in BackupFrequency.values) (f, f.label)],
+          chosen: auto.frequency,
+          onChosen: auto.setFrequency,
+        ),
+        if (on) ...[
+          const SizedBox(height: 18),
+          if (auto.problem case final problem? when !auto.running) ...[
+            Text(problem, style: TextStyle(color: context.colors.danger)),
+            TextButton.icon(
+              onPressed: idle ? auto.check : null,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ] else
+            Text(
+              auto.running
+                  ? 'Backing up...'
+                  : auto.lastSaved == null
+                  ? 'The first backup will be made once you have a book.'
+                  : 'Last automatic backup: ${friendlyDate(auto.lastSaved!)}.'
+                        '${auto.nothingNew ? ' Nothing has changed since.' : ''}',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+          const SizedBox(height: 14),
+          const Text('Backup folder'),
+          const SizedBox(height: 2),
+          SelectableText(auto.folder, style: quiet),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              OutlinedButton.icon(
+                onPressed: idle ? () => _run(_changeFolder) : null,
+                icon: const Icon(Icons.drive_file_move_outlined),
+                label: const Text('Change folder'),
+              ),
+              TextButton.icon(
+                onPressed: idle ? () => _run(_openFolder) : null,
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Open folder'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'An external drive, or a folder that syncs such as iCloud Drive, '
+            'keeps your books safe even if something happens to this computer.',
+            style: quiet,
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final quiet = TextStyle(color: context.colors.muted, fontSize: 16);
@@ -248,11 +357,17 @@ class _BackupPanelState extends State<BackupPanel> {
             style: quiet,
           ),
           const SizedBox(height: 14),
-          Text(
-            _lastBackup == null
-                ? 'Not backed up yet'
-                : 'Last backup: ${friendlyDate(_lastBackup!)}',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ListenableBuilder(
+            listenable: _automatic,
+            builder: (context, _) {
+              final last = _newest(_lastBackup, _automatic.lastSaved);
+              return Text(
+                last == null
+                    ? 'Not backed up yet'
+                    : 'Last backup: ${friendlyDate(last)}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+              );
+            },
           ),
           const SizedBox(height: 18),
           Wrap(
@@ -281,6 +396,11 @@ class _BackupPanelState extends State<BackupPanel> {
                     : TextStyle(color: context.colors.danger),
               ),
             ),
+          Divider(height: 48, thickness: 2, color: context.colors.line),
+          ListenableBuilder(
+            listenable: _automatic,
+            builder: (context, _) => _buildAutomatic(quiet),
+          ),
           Divider(height: 48, thickness: 2, color: context.colors.line),
           Text(
             'A spreadsheet is for reading or printing. It has no pictures and '

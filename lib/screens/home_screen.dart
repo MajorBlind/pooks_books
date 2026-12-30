@@ -90,7 +90,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final content = IndexedStack(
       index: _selected,
       children: [
-        _buildPage(0, BookListScreen(searchRequests: _searchRequests)),
+        _buildPage(0, BookListScreen(
+            searchRequests: _searchRequests,
+            onOpenAccount: () => _select(_account),
+          )),
         _buildPage(1, const GoalsScreen()),
         // Only opened when asked for
         _selected == _account ? const AccountScreen() : const SizedBox.shrink(),

@@ -6,7 +6,9 @@ import '../dates.dart';
 import '../models/book.dart';
 import '../models/library_view.dart';
 import '../models/series.dart';
+import '../services/auto_backup.dart';
 import '../theme.dart';
+import '../widgets/backup_note.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/book_shelf.dart';
 import '../widgets/empty_shelf.dart';
@@ -23,8 +25,16 @@ class BookListScreen extends StatefulWidget {
   final DatabaseHelper? library;
   // Goes up when the user asks to search from the keyboard
   final Listenable? searchRequests;
+  final AutoBackup? backup;
+  final VoidCallback? onOpenAccount;
 
-  const BookListScreen({super.key, this.library, this.searchRequests});
+  const BookListScreen({
+    super.key,
+    this.library,
+    this.searchRequests,
+    this.backup,
+    this.onOpenAccount,
+  });
 
   @override
   State<BookListScreen> createState() => _BookListScreenState();
@@ -219,6 +229,10 @@ class _BookListScreenState extends State<BookListScreen> {
     // One entry per shelf, so a big library only builds what's on screen
     final rows = <Widget>[
       _buildHeader(),
+      BackupNote(
+        widget.backup ?? AutoBackup.instance,
+        onOpenAccount: widget.onOpenAccount,
+      ),
       if (!_filter.isEmpty) _buildFilterChips(),
       if (found.isEmpty)
         Padding(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/palette_setting.dart';
 import '../theme.dart';
 import 'app_logo.dart';
+import 'choice_pills.dart';
 
 // A round color to choose, with a ring around the chosen one
 class ColorChoice extends StatelessWidget {
@@ -159,35 +160,14 @@ class _ModeChoices extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: ModeSetting.current,
-    builder: (context, current, _) => Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (mode, label) in const [
-          (ThemeMode.light, 'Light'),
-          (ThemeMode.dark, 'Dark'),
-          (ThemeMode.system, 'Match my computer'),
-        ])
-          ChoiceChip(
-            label: Text(label),
-            selected: mode == current,
-            onSelected: (_) => ModeSetting.choose(mode),
-            backgroundColor: context.colors.card,
-            selectedColor: context.colors.soft,
-            checkmarkColor: context.colors.accent,
-            labelStyle: TextStyle(
-              fontFamily: 'Nunito',
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-              color: context.colors.ink,
-            ),
-            shape: const StadiumBorder(),
-            side: BorderSide(
-              color: mode == current ? context.colors.accent : context.colors.line,
-              width: 2,
-            ),
-          ),
+    builder: (context, current, _) => ChoicePills(
+      choices: const [
+        (ThemeMode.light, 'Light'),
+        (ThemeMode.dark, 'Dark'),
+        (ThemeMode.system, 'Match my computer'),
       ],
+      chosen: current,
+      onChosen: ModeSetting.choose,
     ),
   );
 }
